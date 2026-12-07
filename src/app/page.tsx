@@ -9,6 +9,7 @@ import { ScopeBreakdownCard } from "@/components/charts/ScopeBreakdownCard";
 import { HotspotsGrid } from "@/components/dashboard/HotspotsGrid";
 import { QuickActions } from "@/components/dashboard/QuickActions";
 import { RecentActivitiesTable } from "@/components/dashboard/RecentActivitiesTable";
+import { DataConfidencePanel } from "@/components/dashboard/DataConfidencePanel";
 
 export default function OverviewPage() {
   const { periodActivities, currentOrganization, currentPeriod } =
@@ -30,6 +31,9 @@ export default function OverviewPage() {
 
       {/* KPI Cards */}
       <KpiGrid />
+
+      {/* Emission Factor Coverage & Data Quality */}
+<DataConfidencePanel />
 
       {/* Emissions Analytics & Breakdown */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
