@@ -7,6 +7,8 @@ import {
   ActivityRecord,
   ActivityUnit,
   CategoryBreakdownItem,
+  DataQualityIssue,
+  DataQualitySummary,
   DeterministicInsight,
   EmissionScope,
   HotspotKey,
@@ -16,6 +18,8 @@ import {
   ReductionInitiative,
   ReportingPeriod,
   ReportingPeriodId,
+  ScenarioParameters,
+  ScenarioSimulationResult,
   ScopeKpiSummary,
 } from "@/types/ecotracker";
 
@@ -26,8 +30,6 @@ export function getReportingPeriod(periodId: ReportingPeriodId): ReportingPeriod
 }
 
 export function isDateInPeriod(dateStr: string, periodId: ReportingPeriodId): boolean {
-  // FY 2026-27 runs Apr 2026 – Mar 2027 (YTD through Dec 2026)
-  // FY 2025-26 runs Apr 2025 – Mar 2026
   if (periodId === "FY26_27_YTD") {
     return dateStr >= "2026-04-01" && dateStr <= "2027-03-31";
   }
@@ -38,15 +40,6 @@ export function isDateInPeriod(dateStr: string, periodId: ReportingPeriodId): bo
     return dateStr >= "2026-07-01" && dateStr <= "2026-09-30";
   }
   return dateStr >= "2025-04-01" && dateStr <= "2026-03-31";
-}
-
-export function getComparisonPeriodId(
-  periodId: ReportingPeriodId
-): ReportingPeriodId | null {
-  if (periodId === "FY26_27_YTD") return "FY25_26";
-  if (periodId === "Q3_FY26_27") return "Q2_FY26_27";
-  if (periodId === "Q2_FY26_27") return "FY25_26";
-  return null;
 }
 
 export function filterActivitiesForPeriod(
@@ -65,7 +58,6 @@ export function filterComparisonActivities(
   periodId: ReportingPeriodId
 ): ActivityRecord[] {
   if (periodId === "FY26_27_YTD") {
-    // Compare Apr–Dec 2026 against Apr–Dec 2025
     return activities.filter(
       (a) =>
         a.organizationId === orgId &&
@@ -84,7 +76,6 @@ export function filterComparisonActivities(
         a.date <= "2026-06-30"
     );
   }
-  // Baseline FY25_26 compared to synthetic +6% prior baseline
   return [];
 }
 
@@ -94,7 +85,35 @@ function pctDelta(current: number, previous: number): number {
 }
 
 export function kgToTonnes(kg: number): number {
-  return Number((kg / 1000).toFixed(2));
+  return Number((kg / 1000).toFixed(3));
+}
+
+export function convertMassUnit(
+  value: number,
+  from: "kg" | "tonnes",
+  to: "kg" | "tonnes"
+): number {
+  if (from === to) return value;
+  if (from === "kg" && to === "tonnes") return Number((value / 1000).toFixed(6));
+  return Number((value * 1000).toFixed(3));
+}
+
+export function formatFactorUnit(unit: ActivityUnit): string {
+  const singular =
+    unit === "Litres" ? "Litre" : unit === "tonnes" ? "tonne" : unit;
+  return `kgCO2e / ${singular}`;
+}
+
+export function buildCalculationFormula(record: ActivityRecord): string {
+  const qtyStr = record.quantity.toLocaleString("en-IN");
+  const factorStr = record.emissionFactorValue.toLocaleString("en-IN", {
+    maximumFractionDigits: 4,
+  });
+  const kgStr = record.co2eKg.toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  });
+  const tStr = (record.co2eKg / 1000).toFixed(3);
+  return `${qtyStr} ${record.unit} × ${factorStr} ${record.factorUnit} = ${kgStr} kgCO2e (${tStr} tCO2e)`;
 }
 
 export function computeKpiSummary(
@@ -305,10 +324,6 @@ export function computeHotspots(
   });
 }
 
-/**
- * Deterministic rule-based analytical insights (NO fake AI / LLM claims).
- * All insights are derived directly from arithmetic shares, thresholds, and period comparisons.
- */
 export function computeDeterministicInsights(
   currentActivities: ActivityRecord[],
   previousActivities: ActivityRecord[],
@@ -333,23 +348,21 @@ export function computeDeterministicInsights(
       calculationBasis: `Category share = (${topCategory.tco2e} / ${kpi.totalTco2e}) × 100 = ${topCategory.percentage}%.`,
       recommendedAction:
         topCategory.category === "Electricity"
-          ? "Prioritize group-captive solar PPA and compressor VFD scheduling in Reduction Planner."
+          ? "Prioritize renewable electricity adoption and compressor VFD scheduling in Reduction Planner."
           : "Audit supplier intensity and batch scheduling for top emission category.",
       targetRoute: "/planner",
-      ctaLabel: "Model Abatement Plan",
+      ctaLabel: "Run Scenario Simulator",
     });
   }
 
-  // Check month-over-month spike on Scope 1 Diesel
   const dieselActs = currentActivities.filter((a) => a.category === "Diesel");
   if (dieselActs.length >= 2) {
-    const sorted = [...dieselActs].sort((a, b) =>
-      b.co2eKg - a.co2eKg
-    );
+    const sorted = [...dieselActs].sort((a, b) => b.co2eKg - a.co2eKg);
     const peak = sorted[0];
     const avgKg =
       dieselActs.reduce((acc, a) => acc + a.co2eKg, 0) / dieselActs.length;
-    const spikePct = avgKg > 0 ? Math.round(((peak.co2eKg - avgKg) / avgKg) * 100) : 0;
+    const spikePct =
+      avgKg > 0 ? Math.round(((peak.co2eKg - avgKg) / avgKg) * 100) : 0;
     if (spikePct >= alertThresholdPct) {
       insights.push({
         id: "insight-diesel-spike",
@@ -357,9 +370,9 @@ export function computeDeterministicInsights(
         severity: "warning",
         scope: "Scope 1",
         category: "Diesel",
-        metricBadge: `${kgToTonnes(peak.co2eKg)} tCO2e peak`,
+        metricBadge: `${kgToTonnes(peak.co2eKg).toFixed(2)} tCO2e peak`,
         summary: `Diesel consumption in ${peak.monthKey} (${peak.quantity.toLocaleString("en-IN")} ${peak.unit}) exceeded the period monthly mean by ${spikePct}%, exceeding your ${alertThresholdPct}% variance threshold.`,
-        calculationBasis: `Variance = (${kgToTonnes(peak.co2eKg)} - ${kgToTonnes(avgKg)}) / ${kgToTonnes(avgKg)} = +${spikePct}% (threshold: ${alertThresholdPct}%).`,
+        calculationBasis: `Variance = (${kgToTonnes(peak.co2eKg).toFixed(2)} - ${kgToTonnes(avgKg).toFixed(2)}) / ${kgToTonnes(avgKg).toFixed(2)} = +${spikePct}% (threshold: ${alertThresholdPct}%).`,
         recommendedAction:
           "Inspect feeder outage logs for that month and evaluate BESS peak-shaving to prevent short DG starts.",
         targetRoute: "/activities",
@@ -368,7 +381,6 @@ export function computeDeterministicInsights(
     }
   }
 
-  // Scope 3 concentration check
   const scope3Share =
     kpi.totalTco2e > 0
       ? Number(((kpi.scope3Tco2e / kpi.totalTco2e) * 100).toFixed(1))
@@ -381,16 +393,15 @@ export function computeDeterministicInsights(
       scope: "Scope 3",
       category: "Freight & Logistics",
       metricBadge: `${kpi.scope3Tco2e} tCO2e`,
-      summary: `Upstream materials, outbound logistics, waste, and travel make up ${scope3Share}% of total emissions. Primary supplier data collection can replace generic demo multipliers.`,
+      summary: `Upstream materials, outbound logistics, waste, and travel make up ${scope3Share}% of total emissions. Replacing illustrative multipliers with primary supplier factors improves audit precision.`,
       calculationBasis: `Scope 3 share = (${kpi.scope3Tco2e} / ${kpi.totalTco2e}) × 100 = ${scope3Share}%.`,
       recommendedAction:
-        "Engage top steel/packaging vendors and transition short-haul milk runs to EVs.",
+        "Engage top vendors for primary data and transition short-haul milk runs.",
       targetRoute: "/emissions",
       ctaLabel: "Compare Scope Analytics",
     });
   }
 
-  // Period-over-period improvement check
   const prevTotalKg = previousActivities.reduce((a, b) => a + b.co2eKg, 0);
   if (prevTotalKg > 0 || kpi.totalDeltaPct !== 0) {
     const improved = kpi.totalDeltaPct < 0;
@@ -408,9 +419,9 @@ export function computeDeterministicInsights(
         : `Aggregate CO2e increased from ${kpi.previousTotalTco2e} tCO2e to ${kpi.totalTco2e} tCO2e; review high-load shifts and freight routes.`,
       calculationBasis: `PoP Change = (${kpi.totalTco2e} - ${kpi.previousTotalTco2e}) / ${kpi.previousTotalTco2e} = ${kpi.totalDeltaPct}%.`,
       recommendedAction:
-        "Export an inventory summary snapshot for management review and BRSR working papers.",
+        "Generate an executive report snapshot for management review.",
       targetRoute: "/reports",
-      ctaLabel: "Open Audit Reports",
+      ctaLabel: "Open Executive Report",
     });
   }
 
@@ -435,6 +446,80 @@ export function calculateIllustrativeCo2eKg(
     co2eKg: Number((quantity * multiplier).toFixed(2)),
     multiplier,
     note: cfg.demoNote,
+  };
+}
+
+/**
+ * Deterministic What-If Scenario Simulator:
+ * Computes projected emissions directly from the organization's actual period activities.
+ */
+export function computeScenarioSimulation(
+  activities: ActivityRecord[],
+  params: ScenarioParameters
+): ScenarioSimulationResult {
+  const scopeBaseline: Record<EmissionScope, number> = {
+    "Scope 1": 0,
+    "Scope 2": 0,
+    "Scope 3": 0,
+  };
+  const scopeProjected: Record<EmissionScope, number> = {
+    "Scope 1": 0,
+    "Scope 2": 0,
+    "Scope 3": 0,
+  };
+
+  for (const act of activities) {
+    const baseT = act.co2eKg / 1000;
+    scopeBaseline[act.scope] += baseT;
+
+    let factor = 1;
+    if (act.category === "Electricity") {
+      const demandFactor = 1 - Math.min(100, Math.max(0, params.electricityReductionPct)) / 100;
+      const renewableFactor = 1 - Math.min(100, Math.max(0, params.renewableElectricityPct)) / 100;
+      factor = demandFactor * renewableFactor;
+    } else if (act.category === "Diesel") {
+      factor = 1 - Math.min(100, Math.max(0, params.dieselReductionPct)) / 100;
+    } else if (act.category === "Business Travel") {
+      factor = 1 - Math.min(100, Math.max(0, params.travelReductionPct)) / 100;
+    } else if (act.category === "Waste Generation") {
+      factor = 1 - Math.min(100, Math.max(0, params.wasteReductionPct)) / 100;
+    }
+
+    scopeProjected[act.scope] += baseT * factor;
+  }
+
+  const baselineTotalTco2e = Number(
+    (scopeBaseline["Scope 1"] + scopeBaseline["Scope 2"] + scopeBaseline["Scope 3"]).toFixed(2)
+  );
+  const projectedTotalTco2e = Number(
+    (scopeProjected["Scope 1"] + scopeProjected["Scope 2"] + scopeProjected["Scope 3"]).toFixed(2)
+  );
+  const savedTco2e = Number(
+    Math.max(0, baselineTotalTco2e - projectedTotalTco2e).toFixed(2)
+  );
+  const reductionPct =
+    baselineTotalTco2e > 0
+      ? Number(((savedTco2e / baselineTotalTco2e) * 100).toFixed(1))
+      : 0;
+
+  const scopes: EmissionScope[] = ["Scope 1", "Scope 2", "Scope 3"];
+  const scopeImpact = scopes.map((scope) => {
+    const b = Number(scopeBaseline[scope].toFixed(2));
+    const p = Number(scopeProjected[scope].toFixed(2));
+    return {
+      scope,
+      baselineTco2e: b,
+      projectedTco2e: p,
+      savedTco2e: Number(Math.max(0, b - p).toFixed(2)),
+    };
+  });
+
+  return {
+    baselineTotalTco2e,
+    projectedTotalTco2e,
+    savedTco2e,
+    reductionPct,
+    scopeImpact,
   };
 }
 
@@ -483,6 +568,120 @@ export function computeReductionForecast(
   });
 }
 
+/**
+ * Deterministic Data Quality Analyzer
+ */
+export function computeDataQualitySummary(
+  activities: ActivityRecord[]
+): DataQualitySummary {
+  const issues: DataQualityIssue[] = [];
+  let officiallySourcedCount = 0;
+  let illustrativeCount = 0;
+  let customFactorCount = 0;
+  let missingInfoCount = 0;
+  let unusualValueCount = 0;
+  let invalidUnitCount = 0;
+  let missingFactorCount = 0;
+
+  // Compute category averages for outlier detection
+  const categoryStats = new Map<ActivityCategory, { sum: number; count: number }>();
+  for (const act of activities) {
+    const prev = categoryStats.get(act.category);
+    if (prev) {
+      prev.sum += act.quantity;
+      prev.count += 1;
+    } else {
+      categoryStats.set(act.category, { sum: act.quantity, count: 1 });
+    }
+  }
+
+  for (const act of activities) {
+    if (act.factorTier === "officially_sourced") officiallySourcedCount += 1;
+    else if (act.factorTier === "custom") customFactorCount += 1;
+    else illustrativeCount += 1;
+
+    // 1. Missing information
+    if (!act.notes?.trim() || !act.facility?.trim()) {
+      missingInfoCount += 1;
+      issues.push({
+        id: `dq-missing-${act.id}`,
+        activityId: act.id,
+        activityName: act.name,
+        issueType: "Missing Information",
+        severity: "medium",
+        detail: !act.notes?.trim()
+          ? "Operational notes / meter reference missing."
+          : "Facility identifier is blank.",
+        date: act.date,
+      });
+    }
+
+    // 2. Invalid units
+    const cfg = CATEGORY_CONFIGS.find((c) => c.category === act.category);
+    if (!cfg || !cfg.allowedUnits.includes(act.unit)) {
+      invalidUnitCount += 1;
+      issues.push({
+        id: `dq-unit-${act.id}`,
+        activityId: act.id,
+        activityName: act.name,
+        issueType: "Invalid Unit",
+        severity: "high",
+        detail: `Unit "${act.unit}" is not standard for ${act.category}.`,
+        date: act.date,
+      });
+    }
+
+    // 3. Missing emission factor
+    if (act.emissionFactorValue <= 0 || act.co2eKg <= 0) {
+      missingFactorCount += 1;
+      issues.push({
+        id: `dq-factor-${act.id}`,
+        activityId: act.id,
+        activityName: act.name,
+        issueType: "Missing Factor",
+        severity: "high",
+        detail: "Emission factor or resulting CO2e is zero/missing.",
+        date: act.date,
+      });
+    }
+
+    // 4. Unusual consumption values (>= 35% above category average when >= 3 records exist)
+    const stats = categoryStats.get(act.category);
+    if (stats && stats.count >= 3) {
+      const mean = stats.sum / stats.count;
+      if (act.quantity <= 0 || act.quantity > mean * 1.35) {
+        unusualValueCount += 1;
+        const pctAbove =
+          mean > 0 ? Math.round(((act.quantity - mean) / mean) * 100) : 0;
+        issues.push({
+          id: `dq-outlier-${act.id}`,
+          activityId: act.id,
+          activityName: act.name,
+          issueType: "Unusual Consumption",
+          severity: "medium",
+          detail:
+            act.quantity <= 0
+              ? "Zero or negative consumption logged."
+              : `Quantity (${act.quantity.toLocaleString("en-IN")} ${act.unit}) is +${pctAbove}% above category mean.`,
+          date: act.date,
+        });
+      }
+    }
+  }
+
+  return {
+    totalRecords: activities.length,
+    officiallySourcedCount,
+    illustrativeCount,
+    customFactorCount,
+    missingInfoCount,
+    unusualValueCount,
+    invalidUnitCount,
+    missingFactorCount,
+    issues,
+  };
+}
+
 export function getMonthKeyFromDate(dateStr: string): string {
   const parts = dateStr.split("-");
   if (parts.length < 2) return "Dec";
@@ -521,9 +720,18 @@ export function buildActivitiesCsv(activities: ActivityRecord[]): string {
     "Category",
     "Quantity",
     "Unit",
+    "Emission Factor",
+    "Factor Unit",
+    "Factor Tier",
+    "Factor Source",
+    "Factor Year",
+    "Geography",
     "CO2e (kg)",
     "CO2e (tCO2e)",
-    "Multiplier Source",
+    "Audit Created",
+    "Audit Updated",
+    "Last Action",
+    "Responsible User",
     "Notes",
   ];
   const escape = (val: string | number) => {
@@ -543,9 +751,18 @@ export function buildActivitiesCsv(activities: ActivityRecord[]): string {
       a.category,
       a.quantity,
       a.unit,
+      a.emissionFactorValue,
+      a.factorUnit,
+      a.factorTier,
+      a.factorSource,
+      a.factorYear,
+      a.geographicApplicability,
       a.co2eKg,
       (a.co2eKg / 1000).toFixed(3),
-      a.sourceLabel,
+      a.audit.createdAt,
+      a.audit.updatedAt,
+      a.audit.lastAction,
+      a.audit.responsibleUser,
       a.notes ?? "",
     ]
       .map(escape)

@@ -6,6 +6,7 @@ import { CATEGORY_CONFIGS, SCOPE_CATEGORIES } from "@/data/demoData";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
 import {
   calculateIllustrativeCo2eKg,
+  formatFactorUnit,
   getMonthKeyFromDate,
 } from "@/lib/calculations";
 import {
@@ -13,6 +14,7 @@ import {
   ActivityRecord,
   ActivityUnit,
   EmissionScope,
+  FactorTier,
   Organization,
 } from "@/types/ecotracker";
 
@@ -20,7 +22,8 @@ interface FormErrors {
   name?: string;
   quantity?: string;
   date?: string;
-  customCo2eKg?: string;
+  customFactor?: string;
+  factorSource?: string;
 }
 
 function AddActivityForm({
@@ -35,7 +38,7 @@ function AddActivityForm({
   preselectedCategory: ActivityCategory | null;
   currentOrganization: Organization;
   onClose: () => void;
-  onAdd: (record: Omit<ActivityRecord, "id">) => void;
+  onAdd: (record: Omit<ActivityRecord, "id" | "audit">) => void;
   onUpdate: (id: string, patch: Partial<ActivityRecord>) => void;
 }) {
   const initialConfig =
@@ -61,11 +64,18 @@ function AddActivityForm({
   );
   const [date, setDate] = useState(editingActivity?.date ?? "2026-12-06");
   const [notes, setNotes] = useState(editingActivity?.notes ?? "");
-  const [useCustomCo2e, setUseCustomCo2e] = useState(
-    Boolean(editingActivity?.isCustomMultiplier)
+  const [factorTier, setFactorTier] = useState<FactorTier>(
+    editingActivity?.factorTier ?? "illustrative"
   );
-  const [customCo2eKg, setCustomCo2eKg] = useState(
-    editingActivity?.isCustomMultiplier ? String(editingActivity.co2eKg) : ""
+  const [customFactorVal, setCustomFactorVal] = useState(
+    editingActivity && editingActivity.factorTier !== "illustrative"
+      ? String(editingActivity.emissionFactorValue)
+      : ""
+  );
+  const [customFactorSource, setCustomFactorSource] = useState(
+    editingActivity && editingActivity.factorTier !== "illustrative"
+      ? editingActivity.factorSource
+      : ""
   );
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -107,9 +117,18 @@ function AddActivityForm({
     [category, unit, parsedQty]
   );
 
-  const effectiveCo2eKg = useCustomCo2e
-    ? Number(customCo2eKg) || 0
-    : illustrativeCalc.co2eKg;
+  const parsedCustomFactor = Number(customFactorVal);
+  const activeFactorValue =
+    factorTier === "illustrative"
+      ? illustrativeCalc.multiplier
+      : Number.isFinite(parsedCustomFactor) && parsedCustomFactor > 0
+        ? parsedCustomFactor
+        : 0;
+
+  const effectiveCo2eKg =
+    Number.isFinite(parsedQty) && parsedQty > 0
+      ? Number((parsedQty * activeFactorValue).toFixed(2))
+      : 0;
 
   const validate = (): boolean => {
     const nextErrors: FormErrors = {};
@@ -126,15 +145,17 @@ function AddActivityForm({
     } else if (date < "2025-04-01" || date > "2027-03-31") {
       nextErrors.date = "Date must fall within FY 2025–26 or FY 2026–27.";
     }
-    if (useCustomCo2e) {
-      const parsedCustom = Number(customCo2eKg);
+    if (factorTier !== "illustrative") {
       if (
-        !customCo2eKg.trim() ||
-        Number.isNaN(parsedCustom) ||
-        parsedCustom <= 0
+        !customFactorVal.trim() ||
+        Number.isNaN(parsedCustomFactor) ||
+        parsedCustomFactor <= 0
       ) {
-        nextErrors.customCo2eKg =
-          "Enter a valid verified CO2e value in kgCO2e (> 0).";
+        nextErrors.customFactor = `Enter a positive factor in ${formatFactorUnit(unit)}.`;
+      }
+      if (!customFactorSource.trim()) {
+        nextErrors.factorSource =
+          "Provide the reference citation or supplier source name.";
       }
     }
     setErrors(nextErrors);
@@ -147,7 +168,20 @@ function AddActivityForm({
 
     setIsSubmitting(true);
     window.setTimeout(() => {
-      const payload = {
+      const factorUnit = formatFactorUnit(unit);
+      const sourceLabel =
+        factorTier === "officially_sourced"
+          ? "Officially Sourced (User-Cited)"
+          : factorTier === "custom"
+            ? "User-Provided Custom Factor"
+            : "Illustrative Demo Multiplier";
+
+      const factorSource =
+        factorTier === "illustrative"
+          ? `EcoTracker Illustrative ${category} Demo Reference (Non-Certified)`
+          : customFactorSource.trim();
+
+      const payload: Omit<ActivityRecord, "id" | "audit"> = {
         organizationId: currentOrganization.id,
         name: name.trim(),
         facility: facility.trim() || currentOrganization.plantLocation,
@@ -155,14 +189,18 @@ function AddActivityForm({
         scope,
         quantity: Number(parsedQty.toFixed(2)),
         unit,
-        co2eKg: Number(effectiveCo2eKg.toFixed(2)),
+        co2eKg: effectiveCo2eKg,
         date,
         monthKey: getMonthKeyFromDate(date),
         notes: notes.trim() || undefined,
-        isCustomMultiplier: useCustomCo2e,
-        sourceLabel: useCustomCo2e
-          ? "Custom Entered CO2e"
-          : "Illustrative Demo Multiplier",
+        isCustomMultiplier: factorTier !== "illustrative",
+        sourceLabel,
+        factorTier,
+        emissionFactorValue: Number(activeFactorValue.toFixed(4)),
+        factorUnit,
+        factorSource,
+        factorYear: "FY 2026–27",
+        geographicApplicability: currentOrganization.plantLocation,
       };
 
       if (editingActivity) {
@@ -172,7 +210,7 @@ function AddActivityForm({
       }
       setIsSubmitting(false);
       onClose();
-    }, 240);
+    }, 220);
   };
 
   return (
@@ -207,18 +245,6 @@ function AddActivityForm({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-          <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/35 px-3.5 py-2.5 text-[11px] leading-relaxed text-emerald-200/80">
-            <strong className="font-semibold text-emerald-300">
-              Illustrative Calculation Notice:
-            </strong>{" "}
-            Default CO2e estimates use synthetic demo multipliers for previewing
-            workflows — not certified CEA/IPCC factors. Enable{" "}
-            <span className="font-medium text-emerald-200">
-              Custom Verified CO2e
-            </span>{" "}
-            to enter audited supplier figures directly.
-          </div>
-
           <div>
             <label
               htmlFor="act-name"
@@ -354,62 +380,97 @@ function AddActivityForm({
             </div>
           </div>
 
-          <div className="rounded-xl border border-emerald-500/20 bg-[#07110d] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Factor Provenance & Calculation */}
+          <div className="space-y-3 rounded-xl border border-emerald-500/20 bg-[#07110d] p-4">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Calculator className="h-4 w-4 text-emerald-400" />
                 <span className="text-xs font-medium text-emerald-100">
-                  Estimated Emissions Impact
+                  Emission Factor Source Tier
                 </span>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-emerald-200/80">
-                <input
-                  type="checkbox"
-                  checked={useCustomCo2e}
-                  onChange={(e) => setUseCustomCo2e(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-emerald-500"
-                />
-                Override with verified CO2e (kg)
-              </label>
             </div>
 
-            {useCustomCo2e ? (
-              <div className="mt-3">
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={customCo2eKg}
-                  onChange={(e) => setCustomCo2eKg(e.target.value)}
-                  placeholder="Enter exact kgCO2e from audit invoice"
-                  className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3.5 py-2 text-sm tabular-nums text-emerald-50 placeholder:text-emerald-100/30 focus:border-emerald-400 focus:outline-none"
-                />
-                {errors.customCo2eKg && (
-                  <p className="mt-1 text-xs text-rose-400">
-                    {errors.customCo2eKg}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="mt-2.5 flex items-baseline justify-between gap-4">
+            <select
+              aria-label="Factor provenance tier"
+              value={factorTier}
+              onChange={(e) => setFactorTier(e.target.value as FactorTier)}
+              className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+            >
+              <option value="illustrative">
+                B. Illustrative Demo Multiplier (Non-Certified)
+              </option>
+              <option value="custom">
+                C. User-Provided Custom Factor
+              </option>
+              <option value="officially_sourced">
+                A. Officially Sourced Reference Factor (User-Cited)
+              </option>
+            </select>
+
+            {factorTier !== "illustrative" && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <p className="text-[11px] text-emerald-100/55">
-                    {illustrativeCalc.note}
-                  </p>
+                  <label className="mb-1 block text-[11px] text-emerald-100/75">
+                    Factor ({formatFactorUnit(unit)}) *
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={customFactorVal}
+                    onChange={(e) => setCustomFactorVal(e.target.value)}
+                    placeholder="e.g., 0.716"
+                    className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3 py-2 text-xs tabular-nums text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                  />
+                  {errors.customFactor && (
+                    <p className="mt-1 text-[11px] text-rose-400">
+                      {errors.customFactor}
+                    </p>
+                  )}
                 </div>
-                <div className="text-right">
-                  <p className="font-mono text-lg font-semibold tabular-nums text-emerald-300">
-                    {(effectiveCo2eKg / 1000).toFixed(3)}{" "}
-                    <span className="text-xs font-normal text-emerald-200/70">
-                      tCO2e
-                    </span>
-                  </p>
-                  <p className="font-mono text-[11px] tabular-nums text-emerald-100/50">
-                    {effectiveCo2eKg.toLocaleString("en-IN")} kgCO2e
-                  </p>
+                <div>
+                  <label className="mb-1 block text-[11px] text-emerald-100/75">
+                    Source Citation / Reference *
+                  </label>
+                  <input
+                    type="text"
+                    value={customFactorSource}
+                    onChange={(e) => setCustomFactorSource(e.target.value)}
+                    placeholder={
+                      factorTier === "officially_sourced"
+                        ? "e.g., CEA Grid Baseline v20"
+                        : "e.g., Supplier EPD / Lab test"
+                    }
+                    className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                  />
+                  {errors.factorSource && (
+                    <p className="mt-1 text-[11px] text-rose-400">
+                      {errors.factorSource}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
+
+            <div className="flex items-baseline justify-between gap-4 border-t border-emerald-500/10 pt-2.5">
+              <p className="text-[11px] text-emerald-100/55">
+                {factorTier === "illustrative"
+                  ? illustrativeCalc.note
+                  : `Formula: ${parsedQty > 0 ? parsedQty : 0} ${unit} × ${activeFactorValue} ${formatFactorUnit(unit)}`}
+              </p>
+              <div className="shrink-0 text-right">
+                <p className="font-mono text-lg font-semibold tabular-nums text-emerald-300">
+                  {(effectiveCo2eKg / 1000).toFixed(3)}{" "}
+                  <span className="text-xs font-normal text-emerald-200/70">
+                    tCO2e
+                  </span>
+                </p>
+                <p className="font-mono text-[11px] tabular-nums text-emerald-100/50">
+                  {effectiveCo2eKg.toLocaleString("en-IN")} kgCO2e
+                </p>
+              </div>
+            </div>
           </div>
 
           <div>

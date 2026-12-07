@@ -11,6 +11,11 @@ export type ActivityCategory =
 
 export type ActivityUnit = "kWh" | "Litres" | "km" | "kg" | "tonnes" | "SCM";
 
+export type FactorTier =
+  | "officially_sourced"
+  | "illustrative"
+  | "custom";
+
 export type ReportingPeriodId =
   | "FY26_27_YTD"
   | "Q3_FY26_27"
@@ -40,6 +45,13 @@ export interface Organization {
   baselineAnnualTco2e: number;
 }
 
+export interface ActivityAuditEntry {
+  createdAt: string;
+  updatedAt: string;
+  lastAction: "Created" | "Updated" | "Seeded Demo";
+  responsibleUser: string;
+}
+
 export interface ActivityRecord {
   id: string;
   organizationId: string;
@@ -56,6 +68,14 @@ export interface ActivityRecord {
   notes?: string;
   isCustomMultiplier?: boolean;
   sourceLabel: string;
+  /** Transparency metadata */
+  factorTier: FactorTier;
+  emissionFactorValue: number; // kgCO2e per unit
+  factorUnit: string; // e.g. "kgCO2e / kWh"
+  factorSource: string;
+  factorYear: string;
+  geographicApplicability: string;
+  audit: ActivityAuditEntry;
 }
 
 export interface MonthlyEmissionPoint {
@@ -136,12 +156,57 @@ export interface ReductionInitiative {
   status: InitiativeStatus;
   adoptionPct: number; // 0 to 100
   maxAnnualAbatementTco2e: number;
-  estimatedCapexLakhs: number;
-  estimatedAnnualSavingsLakhs: number;
-  paybackMonths: number;
   owner: string;
   timeline: string;
   description: string;
+}
+
+export interface ScenarioParameters {
+  electricityReductionPct: number;
+  dieselReductionPct: number;
+  travelReductionPct: number;
+  wasteReductionPct: number;
+  renewableElectricityPct: number;
+}
+
+export interface ScenarioSimulationResult {
+  baselineTotalTco2e: number;
+  projectedTotalTco2e: number;
+  savedTco2e: number;
+  reductionPct: number;
+  scopeImpact: Array<{
+    scope: EmissionScope;
+    baselineTco2e: number;
+    projectedTco2e: number;
+    savedTco2e: number;
+  }>;
+}
+
+export interface DataQualityIssue {
+  id: string;
+  activityId: string;
+  activityName: string;
+  issueType:
+    | "Missing Information"
+    | "Unusual Consumption"
+    | "Invalid Unit"
+    | "Missing Factor"
+    | "Illustrative Multiplier";
+  severity: "high" | "medium" | "info";
+  detail: string;
+  date: string;
+}
+
+export interface DataQualitySummary {
+  totalRecords: number;
+  officiallySourcedCount: number;
+  illustrativeCount: number;
+  customFactorCount: number;
+  missingInfoCount: number;
+  unusualValueCount: number;
+  invalidUnitCount: number;
+  missingFactorCount: number;
+  issues: DataQualityIssue[];
 }
 
 export interface NotificationItem {
@@ -161,5 +226,6 @@ export interface WorkspaceSettings {
   notifyWeeklyDigest: boolean;
   notifySpikeAlerts: boolean;
   auditorName: string;
+  auditorRole: string;
   auditorEmail: string;
 }

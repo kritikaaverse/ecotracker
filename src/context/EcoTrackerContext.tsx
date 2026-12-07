@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import {
+  DEFAULT_SCENARIO_PARAMETERS,
   DEFAULT_WORKSPACE_SETTINGS,
   DEMO_ORGANIZATIONS,
   INITIAL_DEMO_ACTIVITIES,
@@ -17,10 +18,12 @@ import {
 } from "@/data/demoData";
 import {
   computeCategoryBreakdown,
+  computeDataQualitySummary,
   computeDeterministicInsights,
   computeHotspots,
   computeKpiSummary,
   computeMonthlySeries,
+  computeScenarioSimulation,
   filterActivitiesForPeriod,
   filterComparisonActivities,
   getReportingPeriod,
@@ -28,6 +31,7 @@ import {
 import {
   ActivityRecord,
   CategoryBreakdownItem,
+  DataQualitySummary,
   DeterministicInsight,
   HotspotSummary,
   MonthlyEmissionPoint,
@@ -36,6 +40,8 @@ import {
   ReductionInitiative,
   ReportingPeriod,
   ReportingPeriodId,
+  ScenarioParameters,
+  ScenarioSimulationResult,
   ScopeKpiSummary,
   WorkspaceSettings,
 } from "@/types/ecotracker";
@@ -66,6 +72,7 @@ interface EcoTrackerContextValue {
   categoryBreakdown: CategoryBreakdownItem[];
   hotspots: HotspotSummary[];
   insights: DeterministicInsight[];
+  dataQuality: DataQualitySummary;
 
   initiatives: ReductionInitiative[];
   orgInitiatives: ReductionInitiative[];
@@ -75,7 +82,12 @@ interface EcoTrackerContextValue {
   ) => void;
   addInitiative: (init: Omit<ReductionInitiative, "id">) => void;
 
-  addActivity: (record: Omit<ActivityRecord, "id">) => void;
+  scenarioParams: ScenarioParameters;
+  updateScenarioParams: (patch: Partial<ScenarioParameters>) => void;
+  resetScenarioParams: () => void;
+  scenarioResult: ScenarioSimulationResult;
+
+  addActivity: (record: Omit<ActivityRecord, "id" | "audit">) => void;
   updateActivity: (id: string, patch: Partial<ActivityRecord>) => void;
   deleteActivity: (id: string) => void;
 
@@ -85,6 +97,16 @@ interface EcoTrackerContextValue {
   openEditActivityModal: (activity: ActivityRecord) => void;
   closeActivityModal: () => void;
   preselectedCategory: ActivityRecord["category"] | null;
+
+  inspectingActivity: ActivityRecord | null;
+  openCalculationModal: (activity: ActivityRecord) => void;
+  closeCalculationModal: () => void;
+
+  isGuidedDemoOpen: boolean;
+  guidedDemoStep: number;
+  startGuidedDemo: () => void;
+  setGuidedDemoStep: (step: number) => void;
+  exitGuidedDemo: () => void;
 
   notifications: NotificationItem[];
   unreadCount: number;
@@ -106,7 +128,7 @@ interface EcoTrackerContextValue {
 
 const EcoTrackerContext = createContext<EcoTrackerContextValue | null>(null);
 
-const STORAGE_KEY = "ecotracker_demo_state_v1";
+const STORAGE_KEY = "ecotracker_demo_state_v2";
 
 export function EcoTrackerProvider({
   children,
@@ -126,6 +148,9 @@ export function EcoTrackerProvider({
   const [initiatives, setInitiatives] = useState<ReductionInitiative[]>(
     INITIAL_REDUCTION_INITIATIVES
   );
+  const [scenarioParams, setScenarioParams] = useState<ScenarioParameters>(
+    DEFAULT_SCENARIO_PARAMETERS
+  );
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     INITIAL_NOTIFICATIONS
   );
@@ -141,6 +166,10 @@ export function EcoTrackerProvider({
   const [preselectedCategory, setPreselectedCategory] = useState<
     ActivityRecord["category"] | null
   >(null);
+  const [inspectingActivity, setInspectingActivity] =
+    useState<ActivityRecord | null>(null);
+  const [isGuidedDemoOpen, setIsGuidedDemoOpen] = useState(false);
+  const [guidedDemoStep, setGuidedDemoStep] = useState(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -155,6 +184,7 @@ export function EcoTrackerProvider({
             periodId: ReportingPeriodId;
             activities: ActivityRecord[];
             initiatives: ReductionInitiative[];
+            scenarioParams: ScenarioParameters;
             settings: WorkspaceSettings;
             organizations: Organization[];
           }>;
@@ -164,6 +194,7 @@ export function EcoTrackerProvider({
           if (parsed.periodId) setPeriodIdState(parsed.periodId);
           if (parsed.activities?.length) setAllActivities(parsed.activities);
           if (parsed.initiatives?.length) setInitiatives(parsed.initiatives);
+          if (parsed.scenarioParams) setScenarioParams(parsed.scenarioParams);
           if (parsed.settings) setSettings(parsed.settings);
         }
       } catch {
@@ -185,6 +216,7 @@ export function EcoTrackerProvider({
           periodId,
           activities: allActivities,
           initiatives,
+          scenarioParams,
           settings,
           organizations,
         })
@@ -198,6 +230,7 @@ export function EcoTrackerProvider({
     periodId,
     allActivities,
     initiatives,
+    scenarioParams,
     settings,
     organizations,
   ]);
@@ -224,7 +257,7 @@ export function EcoTrackerProvider({
 
   const triggerBriefTransition = useCallback(() => {
     setIsTransitioning(true);
-    window.setTimeout(() => setIsTransitioning(false), 260);
+    window.setTimeout(() => setIsTransitioning(false), 220);
   }, []);
 
   const setOrganizationId = useCallback(
@@ -264,10 +297,17 @@ export function EcoTrackerProvider({
   );
 
   const addActivity = useCallback(
-    (record: Omit<ActivityRecord, "id">) => {
+    (record: Omit<ActivityRecord, "id" | "audit">) => {
+      const todayIso = new Date().toISOString().slice(0, 10);
       const newItem: ActivityRecord = {
         ...record,
         id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        audit: {
+          createdAt: todayIso,
+          updatedAt: todayIso,
+          lastAction: "Created",
+          responsibleUser: settings.auditorName,
+        },
       };
       setAllActivities((prev) =>
         [newItem, ...prev].sort((a, b) => b.date.localeCompare(a.date))
@@ -289,19 +329,33 @@ export function EcoTrackerProvider({
         `${record.name} — ${(record.co2eKg / 1000).toFixed(2)} tCO2e`
       );
     },
-    [showToast]
+    [settings.auditorName, showToast]
   );
 
   const updateActivity = useCallback(
     (id: string, patch: Partial<ActivityRecord>) => {
+      const todayIso = new Date().toISOString().slice(0, 10);
       setAllActivities((prev) =>
         prev
-          .map((item) => (item.id === id ? { ...item, ...patch } : item))
+          .map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  ...patch,
+                  audit: {
+                    ...item.audit,
+                    updatedAt: todayIso,
+                    lastAction: "Updated" as const,
+                    responsibleUser: settings.auditorName,
+                  },
+                }
+              : item
+          )
           .sort((a, b) => b.date.localeCompare(a.date))
       );
       showToast("Activity record updated");
     },
-    [showToast]
+    [settings.auditorName, showToast]
   );
 
   const deleteActivity = useCallback(
@@ -333,6 +387,18 @@ export function EcoTrackerProvider({
     [showToast]
   );
 
+  const updateScenarioParams = useCallback(
+    (patch: Partial<ScenarioParameters>) => {
+      setScenarioParams((prev) => ({ ...prev, ...patch }));
+    },
+    []
+  );
+
+  const resetScenarioParams = useCallback(() => {
+    setScenarioParams(DEFAULT_SCENARIO_PARAMETERS);
+    showToast("Scenario sliders reset", undefined, "info");
+  }, [showToast]);
+
   const openAddActivityModal = useCallback(
     (category?: ActivityRecord["category"]) => {
       setEditingActivity(null);
@@ -352,6 +418,23 @@ export function EcoTrackerProvider({
     setIsActivityModalOpen(false);
     setEditingActivity(null);
     setPreselectedCategory(null);
+  }, []);
+
+  const openCalculationModal = useCallback((activity: ActivityRecord) => {
+    setInspectingActivity(activity);
+  }, []);
+
+  const closeCalculationModal = useCallback(() => {
+    setInspectingActivity(null);
+  }, []);
+
+  const startGuidedDemo = useCallback(() => {
+    setGuidedDemoStep(0);
+    setIsGuidedDemoOpen(true);
+  }, []);
+
+  const exitGuidedDemo = useCallback(() => {
+    setIsGuidedDemoOpen(false);
   }, []);
 
   const markNotificationRead = useCallback((id: string) => {
@@ -383,9 +466,14 @@ export function EcoTrackerProvider({
     setPeriodIdState("FY26_27_YTD");
     setAllActivities(INITIAL_DEMO_ACTIVITIES);
     setInitiatives(INITIAL_REDUCTION_INITIATIVES);
+    setScenarioParams(DEFAULT_SCENARIO_PARAMETERS);
     setNotifications(INITIAL_NOTIFICATIONS);
     setSettings(DEFAULT_WORKSPACE_SETTINGS);
-    showToast("Demo workspace restored", "All sample records reset to defaults.", "info");
+    showToast(
+      "Demo workspace restored",
+      "All sample records reset to defaults.",
+      "info"
+    );
   }, [showToast]);
 
   const currentOrganization = useMemo(
@@ -400,13 +488,22 @@ export function EcoTrackerProvider({
   );
 
   const periodActivities = useMemo(
-    () => filterActivitiesForPeriod(allActivities, currentOrganization.id, periodId),
+    () =>
+      filterActivitiesForPeriod(
+        allActivities,
+        currentOrganization.id,
+        periodId
+      ),
     [allActivities, currentOrganization.id, periodId]
   );
 
   const comparisonActivities = useMemo(
     () =>
-      filterComparisonActivities(allActivities, currentOrganization.id, periodId),
+      filterComparisonActivities(
+        allActivities,
+        currentOrganization.id,
+        periodId
+      ),
     [allActivities, currentOrganization.id, periodId]
   );
 
@@ -423,7 +520,11 @@ export function EcoTrackerProvider({
 
   const monthlySeries = useMemo(
     () =>
-      computeMonthlySeries(periodActivities, comparisonActivities, currentPeriod),
+      computeMonthlySeries(
+        periodActivities,
+        comparisonActivities,
+        currentPeriod
+      ),
     [periodActivities, comparisonActivities, currentPeriod]
   );
 
@@ -457,10 +558,20 @@ export function EcoTrackerProvider({
     ]
   );
 
+  const dataQuality = useMemo(
+    () => computeDataQualitySummary(periodActivities),
+    [periodActivities]
+  );
+
   const orgInitiatives = useMemo(
     () =>
       initiatives.filter((i) => i.organizationId === currentOrganization.id),
     [initiatives, currentOrganization.id]
+  );
+
+  const scenarioResult = useMemo(
+    () => computeScenarioSimulation(periodActivities, scenarioParams),
+    [periodActivities, scenarioParams]
   );
 
   const unreadCount = useMemo(
@@ -485,10 +596,15 @@ export function EcoTrackerProvider({
     categoryBreakdown,
     hotspots,
     insights,
+    dataQuality,
     initiatives,
     orgInitiatives,
     updateInitiative,
     addInitiative,
+    scenarioParams,
+    updateScenarioParams,
+    resetScenarioParams,
+    scenarioResult,
     addActivity,
     updateActivity,
     deleteActivity,
@@ -498,6 +614,14 @@ export function EcoTrackerProvider({
     openEditActivityModal,
     closeActivityModal,
     preselectedCategory,
+    inspectingActivity,
+    openCalculationModal,
+    closeCalculationModal,
+    isGuidedDemoOpen,
+    guidedDemoStep,
+    startGuidedDemo,
+    setGuidedDemoStep,
+    exitGuidedDemo,
     notifications,
     unreadCount,
     markNotificationRead,

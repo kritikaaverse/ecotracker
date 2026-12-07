@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   CheckCircle2,
-  Download,
   Eye,
   FileJson,
   FileSpreadsheet,
+  Flame,
+  Info,
   Printer,
   ShieldCheck,
+  Target,
   X,
 } from "lucide-react";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
@@ -21,36 +23,32 @@ interface ReportTemplate {
   framework: string;
   description: string;
   coverage: string;
-  status: string;
 }
 
 const REPORT_TEMPLATES: ReportTemplate[] = [
   {
-    id: "brsr-core",
-    title: "BRSR Core Principle 6 Working Pack (Demo)",
-    framework: "SEBI BRSR Core · Illustrative Template",
+    id: "exec-summary",
+    title: "Executive Carbon & Operations Report",
+    framework: "EcoTracker Internal Management Pack (Demo)",
     description:
-      "Aggregated Scope 1 & Scope 2 emissions, energy intensity per ₹ Cr turnover, and output intensity metrics formatted for internal review.",
+      "Full executive summary, Scope 1–3 breakdown, monthly comparison, major hotspots, reduction priorities, and methodology.",
+    coverage: "Full Period Executive Statement",
+  },
+  {
+    id: "brsr-working",
+    title: "BRSR Core Principle 6 Working Sheet (Demo)",
+    framework: "Illustrative Non-Certified Template",
+    description:
+      "Scope 1 & 2 totals, turnover intensity, and production output intensity formatted for internal review before external assurance.",
     coverage: "Scope 1, Scope 2 & Intensity Ratios",
-    status: "Ready for Preview",
   },
   {
-    id: "ghg-inventory",
-    title: "Corporate GHG Inventory Ledger (Scope 1–3)",
-    framework: "GHG Protocol Corporate Standard · Illustrative",
+    id: "ghg-ledger",
+    title: "Activity-Level GHG Inventory Ledger",
+    framework: "Activity & Factor Provenance Export (Demo)",
     description:
-      "Complete plant-level activity breakdown across electricity, stationary diesel, natural gas, freight, travel, and industrial waste.",
-    coverage: "All 3 Scopes & 7 Activity Categories",
-    status: "Ready for Export",
-  },
-  {
-    id: "ccts-readiness",
-    title: "Indian CCTS Readiness & Abatement Summary",
-    framework: "Carbon Credit Trading Scheme · Demo Pack",
-    description:
-      "Baseline intensity tracking against active energy efficiency and renewable wheeling projects in the Reduction Planner.",
-    coverage: "Baseline Intensity & Abatement Pipeline",
-    status: "Ready for Preview",
+      "Line-by-line activity quantities, emission factors, source tiers (A/B/C), and lightweight audit trail metadata.",
+    coverage: "All Logged Records & Audit Trail",
   },
 ];
 
@@ -60,14 +58,37 @@ export default function ReportsPage() {
     currentPeriod,
     kpi,
     categoryBreakdown,
+    monthlySeries,
+    hotspots,
     periodActivities,
     orgInitiatives,
+    dataQuality,
+    settings,
     showToast,
   } = useEcoTracker();
 
   const [previewReport, setPreviewReport] = useState<ReportTemplate | null>(
     null
   );
+
+  const recommendedPriorities = useMemo(() => {
+    const topSpots = [...hotspots].sort((a, b) => b.tco2e - a.tco2e).slice(0, 3);
+    return topSpots.map((spot, idx) => {
+      const matchingInit = orgInitiatives.find(
+        (i) => i.category === (spot.key === "Electricity" ? "Electricity" : spot.key)
+      );
+      return {
+        rank: idx + 1,
+        hotspot: spot.title,
+        scope: spot.scope,
+        tco2e: spot.tco2e,
+        sharePct: spot.sharePct,
+        priorityAction: matchingInit
+          ? `${matchingInit.title} (${matchingInit.status}, ${matchingInit.adoptionPct}% rollout)`
+          : `Audit ${spot.title.toLowerCase()} metering and model abatement in Reduction Planner.`,
+      };
+    });
+  }, [hotspots, orgInitiatives]);
 
   const handleDownloadCsv = () => {
     const csv = buildActivitiesCsv(periodActivities);
@@ -79,22 +100,44 @@ export default function ReportsPage() {
     link.click();
     URL.revokeObjectURL(url);
     showToast(
-      "Inventory CSV downloaded",
-      `${periodActivities.length} records exported.`
+      "CSV inventory exported",
+      `${periodActivities.length} records for ${currentOrganization.name}.`
     );
   };
 
   const handleDownloadJson = () => {
     const payload = {
       disclaimer:
-        "Illustrative Demo Report — Not certified for statutory regulatory filing without verified emission factors.",
+        "Illustrative Demo Report — Not certified for statutory regulatory compliance or filing without externally verified emission factors.",
       generatedAt: new Date().toISOString(),
+      preparedBy: {
+        name: settings.auditorName,
+        role: settings.auditorRole,
+        email: settings.auditorEmail,
+      },
       organization: currentOrganization,
       reportingPeriod: currentPeriod,
-      kpiSummary: kpi,
-      categoryBreakdown,
-      reductionInitiatives: orgInitiatives,
-      recordCount: periodActivities.length,
+      executiveSummary: {
+        totalTco2e: kpi.totalTco2e,
+        scope1Tco2e: kpi.scope1Tco2e,
+        scope2Tco2e: kpi.scope2Tco2e,
+        scope3Tco2e: kpi.scope3Tco2e,
+        periodOverPeriodDeltaPct: kpi.totalDeltaPct,
+        intensityPerTonne: kpi.intensityPerTonne,
+        intensityPerCr: kpi.intensityPerCr,
+      },
+      topCategories: categoryBreakdown,
+      monthlyComparison: monthlySeries,
+      majorHotspots: hotspots,
+      recommendedReductionPriorities: recommendedPriorities,
+      methodologyAndAssumptions: {
+        factorClassificationCounts: {
+          officiallySourced: dataQuality.officiallySourcedCount,
+          illustrativeDemo: dataQuality.illustrativeCount,
+          userCustom: dataQuality.customFactorCount,
+        },
+        note: "Demo records use illustrative multipliers; operational boundaries follow equity/control demo assumptions for Indian SME manufacturing.",
+      },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
@@ -102,10 +145,13 @@ export default function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `ecotracker-summary-${currentOrganization.id}-${currentPeriod.id}.json`;
+    link.download = `ecotracker-executive-report-${currentOrganization.id}-${currentPeriod.id}.json`;
     link.click();
     URL.revokeObjectURL(url);
-    showToast("JSON summary downloaded");
+    showToast(
+      "Executive JSON exported",
+      `${currentOrganization.name} (${currentPeriod.shortLabel})`
+    );
   };
 
   const handlePrint = () => {
@@ -114,21 +160,23 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
-      <DemoBanner />
+      <div className="no-print">
+        <DemoBanner />
+      </div>
 
-      {/* Export Action Strip */}
-      <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+      {/* Export Controls Bar */}
+      <Card className="no-print flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-white">
-            Inventory Snapshot · {currentOrganization.name}
+            Executive Report Generator &amp; Exports
           </h2>
           <p className="text-xs text-emerald-100/60">
-            {currentPeriod.label} ({currentPeriod.dateRangeLabel}) &middot;{" "}
-            {periodActivities.length} activity entries
+            Active scope: {currentOrganization.name} &middot;{" "}
+            {currentPeriod.label} ({periodActivities.length} records)
           </p>
         </div>
 
-        <div className="no-print flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handleDownloadCsv}
@@ -143,7 +191,7 @@ export default function ReportsPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-[#0a1510] px-3.5 py-2 text-xs font-medium text-emerald-100 transition hover:border-emerald-400/50 hover:text-white"
           >
             <FileJson className="h-3.5 w-3.5 text-teal-300" />
-            Export JSON
+            Download JSON
           </button>
           <button
             type="button"
@@ -156,106 +204,312 @@ export default function ReportsPage() {
         </div>
       </Card>
 
-      {/* Report Pack Cards */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {/* Printable Executive Report Document */}
+      <Card className="space-y-6 p-6 sm:p-8 print:border-slate-300 print:bg-white print:text-slate-900">
+        {/* Report Header & Executive Summary */}
+        <div className="border-b border-emerald-500/15 pb-5 print:border-slate-300">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 print:border-slate-400 print:text-slate-700">
+                <ShieldCheck className="h-3 w-3" />
+                Illustrative Demo Executive Report (Non-Certified)
+              </span>
+              <h2 className="mt-2 text-xl font-semibold text-white print:text-slate-900">
+                {currentOrganization.name}
+              </h2>
+              <p className="text-xs text-emerald-100/65 print:text-slate-600">
+                {currentOrganization.plantLocation} &middot;{" "}
+                {currentOrganization.sector}
+              </p>
+            </div>
+            <div className="text-left text-xs sm:text-right">
+              <p className="font-semibold text-emerald-200 print:text-slate-900">
+                {currentPeriod.label}
+              </p>
+              <p className="font-mono text-emerald-100/60 print:text-slate-600">
+                {currentPeriod.dateRangeLabel}
+              </p>
+              <p className="mt-1 text-emerald-100/75 print:text-slate-700">
+                Prepared by: <strong>{settings.auditorName}</strong> ({settings.auditorRole})
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-xl border border-emerald-500/15 bg-[#08120e] p-4 text-xs leading-relaxed text-emerald-100/80 print:border-slate-200 print:bg-slate-50 print:text-slate-800">
+            <strong className="text-white print:text-slate-900">
+              Executive Summary:
+            </strong>{" "}
+            During {currentPeriod.label}, {currentOrganization.name} recorded{" "}
+            <strong className="font-mono text-emerald-300 print:text-slate-900">
+              {formatNumberIN(kpi.totalTco2e, 2)} tCO2e
+            </strong>{" "}
+            across {periodActivities.length} logged activity entries (
+            {kpi.totalDeltaPct > 0 ? `+${kpi.totalDeltaPct}%` : `${kpi.totalDeltaPct}%`}{" "}
+            {currentPeriod.comparisonLabel}). Scope 2 purchased electricity accounts
+            for{" "}
+            {kpi.totalTco2e > 0
+              ? ((kpi.scope2Tco2e / kpi.totalTco2e) * 100).toFixed(1)
+              : "0.0"}
+            % of emissions, Scope 1 direct fuels for{" "}
+            {kpi.totalTco2e > 0
+              ? ((kpi.scope1Tco2e / kpi.totalTco2e) * 100).toFixed(1)
+              : "0.0"}
+            %, and Scope 3 value-chain activities for{" "}
+            {kpi.totalTco2e > 0
+              ? ((kpi.scope3Tco2e / kpi.totalTco2e) * 100).toFixed(1)
+              : "0.0"}
+            %. Output intensity stands at {kpi.intensityPerTonne} tCO2e/tonne.
+          </div>
+        </div>
+
+        {/* Scope 1, 2, 3 Breakdown */}
+        <div>
+          <h3 className="mb-3 text-sm font-semibold text-white print:text-slate-900">
+            1. Total Emissions &amp; Scope 1 / 2 / 3 Breakdown
+          </h3>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-emerald-500/20 bg-[#08120e] p-3.5 print:border-slate-300 print:bg-white">
+              <p className="text-[11px] text-emerald-100/60 print:text-slate-600">
+                Total Footprint
+              </p>
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white print:text-slate-900">
+                {formatNumberIN(kpi.totalTco2e, 2)} tCO2e
+              </p>
+              <p className="text-[11px] text-emerald-300 print:text-slate-600">
+                {kpi.totalDeltaPct > 0 ? `+${kpi.totalDeltaPct}%` : `${kpi.totalDeltaPct}%`} PoP
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5 print:border-slate-300 print:bg-white">
+              <p className="text-[11px] text-emerald-100/60 print:text-slate-600">
+                Scope 1 (Direct)
+              </p>
+              <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-amber-300 print:text-slate-900">
+                {formatNumberIN(kpi.scope1Tco2e, 2)} tCO2e
+              </p>
+              <p className="text-[11px] text-emerald-100/50 print:text-slate-600">
+                DG Diesel &amp; PNG
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5 print:border-slate-300 print:bg-white">
+              <p className="text-[11px] text-emerald-100/60 print:text-slate-600">
+                Scope 2 (Electricity)
+              </p>
+              <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-emerald-300 print:text-slate-900">
+                {formatNumberIN(kpi.scope2Tco2e, 2)} tCO2e
+              </p>
+              <p className="text-[11px] text-emerald-100/50 print:text-slate-600">
+                Grid Power Intake
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5 print:border-slate-300 print:bg-white">
+              <p className="text-[11px] text-emerald-100/60 print:text-slate-600">
+                Scope 3 (Value Chain)
+              </p>
+              <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-teal-300 print:text-slate-900">
+                {formatNumberIN(kpi.scope3Tco2e, 2)} tCO2e
+              </p>
+              <p className="text-[11px] text-emerald-100/50 print:text-slate-600">
+                Freight, Travel, Waste
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Top Emission Categories & Major Hotspots */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div>
+            <h3 className="mb-3 text-sm font-semibold text-white print:text-slate-900">
+              2. Top Emission Categories
+            </h3>
+            <div className="divide-y divide-emerald-500/10 rounded-xl border border-emerald-500/15 bg-[#08120e] print:divide-slate-200 print:border-slate-300 print:bg-white">
+              {categoryBreakdown.map((c) => (
+                <div
+                  key={c.category}
+                  className="flex items-center justify-between px-4 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-white print:text-slate-900">
+                      {c.category}
+                    </span>
+                    <ScopeBadge scope={c.scope} />
+                  </div>
+                  <span className="font-mono tabular-nums text-emerald-300 print:text-slate-800">
+                    {formatNumberIN(c.tco2e, 2)} t ({c.percentage}%)
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-white print:text-slate-900">
+              <Flame className="h-4 w-4 text-amber-400" />
+              3. Major Emission Hotspots
+            </h3>
+            <div className="divide-y divide-emerald-500/10 rounded-xl border border-emerald-500/15 bg-[#08120e] print:divide-slate-200 print:border-slate-300 print:bg-white">
+              {hotspots.map((h) => (
+                <div
+                  key={h.key}
+                  className="flex items-center justify-between px-4 py-2.5 text-xs"
+                >
+                  <div>
+                    <p className="font-medium text-white print:text-slate-900">
+                      {h.title}
+                    </p>
+                    <p className="text-[11px] text-emerald-100/55 print:text-slate-600">
+                      {h.totalQuantity.toLocaleString("en-IN")} {h.unit} &middot;{" "}
+                      {h.sharePct}% share
+                    </p>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <span className="font-semibold text-emerald-300 print:text-slate-900">
+                      {formatNumberIN(h.tco2e, 1)} t
+                    </span>
+                    <span className="block text-[10px] text-emerald-100/55 print:text-slate-600">
+                      {h.deltaPct > 0 ? `+${h.deltaPct}%` : `${h.deltaPct}%`} PoP
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Monthly Comparison Table */}
+        <div>
+          <h3 className="mb-3 text-sm font-semibold text-white print:text-slate-900">
+            4. Monthly Emissions Comparison (tCO2e)
+          </h3>
+          <div className="overflow-x-auto rounded-xl border border-emerald-500/15 print:border-slate-300">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-emerald-500/15 bg-[#08110d] text-[11px] font-semibold uppercase text-emerald-100/60 print:border-slate-300 print:bg-slate-100 print:text-slate-700">
+                  <th className="px-4 py-2.5">Month</th>
+                  <th className="px-4 py-2.5 text-right">Scope 1</th>
+                  <th className="px-4 py-2.5 text-right">Scope 2</th>
+                  <th className="px-4 py-2.5 text-right">Scope 3</th>
+                  <th className="px-4 py-2.5 text-right">Total</th>
+                  <th className="px-4 py-2.5 text-right">Prior Comparison</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-emerald-500/10 print:divide-slate-200">
+                {monthlySeries.map((m) => (
+                  <tr key={m.month}>
+                    <td className="px-4 py-2 font-medium text-white print:text-slate-900">
+                      {m.month}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono tabular-nums text-amber-300 print:text-slate-800">
+                      {m.scope1}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono tabular-nums text-emerald-300 print:text-slate-800">
+                      {m.scope2}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono tabular-nums text-teal-300 print:text-slate-800">
+                      {m.scope3}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono font-semibold tabular-nums text-white print:text-slate-900">
+                      {m.total}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono tabular-nums text-emerald-100/60 print:text-slate-600">
+                      {m.previousYearTotal}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Recommended Reduction Priorities */}
+        <div>
+          <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-white print:text-slate-900">
+            <Target className="h-4 w-4 text-emerald-400" />
+            5. Recommended Reduction Priorities
+          </h3>
+          <div className="space-y-2.5">
+            {recommendedPriorities.map((p) => (
+              <div
+                key={p.rank}
+                className="flex flex-col gap-1 rounded-xl border border-emerald-500/15 bg-[#08120e] px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between print:border-slate-300 print:bg-white"
+              >
+                <div>
+                  <span className="font-mono font-semibold text-emerald-300 print:text-slate-900">
+                    #{p.rank} {p.hotspot}
+                  </span>{" "}
+                  <span className="text-emerald-100/75 print:text-slate-700">
+                    — {p.priorityAction}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-emerald-200 print:text-slate-700">
+                  {formatNumberIN(p.tco2e, 1)} tCO2e ({p.sharePct}%)
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Methodology & Assumptions */}
+        <div className="rounded-xl border border-emerald-500/20 bg-[#07100c] p-4 text-xs print:border-slate-300 print:bg-slate-50">
+          <h3 className="flex items-center gap-1.5 font-semibold text-white print:text-slate-900">
+            <Info className="h-4 w-4 text-emerald-400" />
+            6. Methodology, Factor Provenance &amp; Assumptions
+          </h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-relaxed text-emerald-100/75 print:text-slate-700">
+            <li>
+              <strong>Organizational Boundary:</strong> Operational control view for{" "}
+              {currentOrganization.name} ({currentOrganization.plantLocation}).
+            </li>
+            <li>
+              <strong>Factor Provenance Breakdown ({periodActivities.length} records):</strong>{" "}
+              {dataQuality.officiallySourcedCount} Officially Sourced (Tier A) &middot;{" "}
+              {dataQuality.illustrativeCount} Illustrative Demo Multipliers (Tier B) &middot;{" "}
+              {dataQuality.customFactorCount} User-Provided Custom Factors (Tier C).
+            </li>
+            <li>
+              <strong>Non-Certification Notice:</strong> This report is an illustrative
+              operational intelligence summary and does not constitute a certified
+              regulatory or third-party assured GHG statement. Replace Tier B demo
+              multipliers with verified CEA / IPCC / supplier-specific factors prior
+              to statutory disclosures.
+            </li>
+          </ul>
+        </div>
+      </Card>
+
+      {/* Template Quick-Preview Cards */}
+      <div className="no-print grid grid-cols-1 gap-4 lg:grid-cols-3">
         {REPORT_TEMPLATES.map((tpl) => (
           <Card
             key={tpl.id}
             className="flex flex-col justify-between p-5 hover:border-emerald-400/30"
           >
             <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                  <ShieldCheck className="h-3 w-3" />
-                  {tpl.status}
-                </span>
-              </div>
-              <h3 className="mt-3 text-base font-semibold text-white">
-                {tpl.title}
-              </h3>
+              <h3 className="text-sm font-semibold text-white">{tpl.title}</h3>
               <p className="mt-0.5 text-[11px] font-medium text-emerald-300/80">
                 {tpl.framework}
               </p>
               <p className="mt-2 text-xs leading-relaxed text-emerald-100/65">
                 {tpl.description}
               </p>
-              <p className="mt-3 text-[11px] text-emerald-100/50">
-                Coverage: <span className="text-emerald-100/80">{tpl.coverage}</span>
-              </p>
             </div>
-
-            <div className="no-print mt-4 flex items-center gap-2 border-t border-emerald-500/10 pt-3">
+            <div className="mt-4 flex items-center gap-2 border-t border-emerald-500/10 pt-3">
               <button
                 type="button"
                 onClick={() => setPreviewReport(tpl)}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20"
               >
                 <Eye className="h-3.5 w-3.5" />
-                Preview Summary
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadCsv}
-                className="inline-flex items-center justify-center rounded-xl border border-emerald-500/20 bg-[#08120e] p-2 text-emerald-200 hover:bg-emerald-500/15"
-                title="Download underlying CSV"
-                aria-label={`Download CSV for ${tpl.title}`}
-              >
-                <Download className="h-3.5 w-3.5" />
+                Quick Modal Preview
               </button>
             </div>
           </Card>
         ))}
       </div>
 
-      {/* Live Executive Summary Table (Printable) */}
-      <Card className="p-5 sm:p-6">
-        <div className="mb-4 flex items-center justify-between border-b border-emerald-500/15 pb-3">
-          <div>
-            <h3 className="text-base font-semibold text-white">
-              Executive Emissions Statement ({currentPeriod.shortLabel})
-            </h3>
-            <p className="text-xs text-emerald-100/60">
-              {currentOrganization.name} &middot; {currentOrganization.plantLocation}
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300">
-            <CheckCircle2 className="h-4 w-4" />
-            {formatNumberIN(kpi.totalTco2e, 2)} tCO2e Total
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-          <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5">
-            <p className="text-[11px] text-emerald-100/55">Scope 1</p>
-            <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-amber-300">
-              {formatNumberIN(kpi.scope1Tco2e, 2)} tCO2e
-            </p>
-          </div>
-          <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5">
-            <p className="text-[11px] text-emerald-100/55">Scope 2</p>
-            <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-emerald-300">
-              {formatNumberIN(kpi.scope2Tco2e, 2)} tCO2e
-            </p>
-          </div>
-          <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5">
-            <p className="text-[11px] text-emerald-100/55">Scope 3</p>
-            <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-teal-300">
-              {formatNumberIN(kpi.scope3Tco2e, 2)} tCO2e
-            </p>
-          </div>
-          <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5">
-            <p className="text-[11px] text-emerald-100/55">Output Intensity</p>
-            <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-white">
-              {kpi.intensityPerTonne} t/t
-            </p>
-          </div>
-        </div>
-      </Card>
-
-      {/* Preview Modal */}
+      {/* Quick Preview Modal */}
       {previewReport && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
@@ -281,21 +535,15 @@ export default function ReportsPage() {
 
             <div className="mt-4 space-y-4 text-xs">
               <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-amber-200">
-                Illustrative Demo Preview: Figures below aggregate your active
-                demo dataset using non-certified reference multipliers.
+                Illustrative Demo Preview: Figures aggregate your active{" "}
+                {currentOrganization.name} dataset for {currentPeriod.label}.
               </div>
 
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-emerald-500/15 bg-[#07100c] p-4">
                 <div>
-                  <span className="text-emerald-100/50">Entity</span>
+                  <span className="text-emerald-100/50">Prepared By</span>
                   <p className="font-semibold text-white">
-                    {currentOrganization.name}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-emerald-100/50">Reporting Window</span>
-                  <p className="font-semibold text-white">
-                    {currentPeriod.label}
+                    {settings.auditorName} ({settings.auditorRole})
                   </p>
                 </div>
                 <div>
@@ -304,52 +552,29 @@ export default function ReportsPage() {
                     {formatNumberIN(kpi.totalTco2e, 2)} tCO2e
                   </p>
                 </div>
-                <div>
-                  <span className="text-emerald-100/50">Revenue Intensity</span>
-                  <p className="font-mono font-semibold text-white">
-                    {kpi.intensityPerCr} tCO2e / ₹ Cr
-                  </p>
-                </div>
               </div>
 
-              <div className="space-y-2">
-                <p className="font-semibold text-emerald-100">
-                  Category Breakdown Included
-                </p>
-                <div className="divide-y divide-emerald-500/10 rounded-xl border border-emerald-500/15 bg-[#07100c]">
-                  {categoryBreakdown.map((c) => (
-                    <div
-                      key={c.category}
-                      className="flex items-center justify-between px-4 py-2.5"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-white">{c.category}</span>
-                        <ScopeBadge scope={c.scope} />
-                      </div>
-                      <span className="font-mono tabular-nums text-emerald-300">
-                        {formatNumberIN(c.tco2e, 2)} tCO2e ({c.percentage}%)
-                      </span>
-                    </div>
-                  ))}
+              <div className="flex items-center justify-between rounded-xl border border-emerald-500/15 bg-[#07100c] px-4 py-3">
+                <span className="flex items-center gap-1.5 text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  Ready for CSV, JSON, or Print PDF export
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadJson}
+                    className="rounded-lg border border-emerald-500/25 px-3 py-1.5 text-emerald-200 hover:bg-emerald-500/10"
+                  >
+                    JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrint}
+                    className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-emerald-950 hover:bg-emerald-400"
+                  >
+                    Print PDF
+                  </button>
                 </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPreviewReport(null)}
-                  className="rounded-xl border border-emerald-500/20 px-4 py-2 text-xs text-emerald-100/80 hover:bg-emerald-500/10"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  Print Pack
-                </button>
               </div>
             </div>
           </div>

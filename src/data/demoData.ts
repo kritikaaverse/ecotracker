@@ -7,11 +7,12 @@ import {
   Organization,
   ReductionInitiative,
   ReportingPeriod,
+  ScenarioParameters,
   WorkspaceSettings,
 } from "@/types/ecotracker";
 
 export const DEMO_DATA_DISCLAIMER =
-  "Illustrative Demo Dataset — Activity quantities and reference multipliers are synthetic demo figures for Indian SME manufacturing workflows and are not certified regulatory emission factors.";
+  "Illustrative Demo Dataset — EcoForge Manufacturing Demo Pvt. Ltd. and all associated figures use synthetic reference multipliers for demonstration and are not certified regulatory emission factors.";
 
 export const REPORTING_PERIODS: ReportingPeriod[] = [
   {
@@ -67,39 +68,39 @@ export const REPORTING_PERIODS: ReportingPeriod[] = [
 
 export const DEMO_ORGANIZATIONS: Organization[] = [
   {
-    id: "org-bharat-forgeworks",
-    name: "Bharat ForgeWorks Pvt. Ltd.",
-    plantLocation: "Chakan MIDC Phase II, Pune",
+    id: "org-ecoforge-pune",
+    name: "EcoForge Manufacturing Demo Pvt. Ltd.",
+    plantLocation: "Pune, Maharashtra, India",
     state: "Maharashtra",
-    sector: "Automotive Forging & Machining",
+    sector: "Automotive Forging & Precision Machining (Demo)",
     annualRevenueCr: 142,
     productionTonnesPerMonth: 620,
     employees: 310,
-    gridRegion: "Western Grid (MSEDCL)",
+    gridRegion: "Western Grid (Maharashtra — Demo)",
     baselineAnnualTco2e: 4120,
   },
   {
     id: "org-kaveri-castings",
-    name: "Kaveri Precision Castings",
-    plantLocation: "SIDCO Industrial Estate, Coimbatore",
+    name: "Kaveri Precision Castings (Demo)",
+    plantLocation: "Coimbatore, Tamil Nadu, India",
     state: "Tamil Nadu",
-    sector: "Foundry & CNC Components",
+    sector: "Foundry & CNC Components (Demo)",
     annualRevenueCr: 88,
     productionTonnesPerMonth: 410,
     employees: 205,
-    gridRegion: "Southern Grid (TANGEDCO)",
+    gridRegion: "Southern Grid (Tamil Nadu — Demo)",
     baselineAnnualTco2e: 2940,
   },
   {
     id: "org-vindhya-textiles",
-    name: "Vindhya Technical Textiles",
-    plantLocation: "Sachin GIDC Apparel Park, Surat",
+    name: "Vindhya Technical Textiles (Demo)",
+    plantLocation: "Surat, Gujarat, India",
     state: "Gujarat",
-    sector: "Industrial Weaving & Dyeing",
+    sector: "Industrial Weaving & Dyeing (Demo)",
     annualRevenueCr: 196,
     productionTonnesPerMonth: 790,
     employees: 460,
-    gridRegion: "Western Grid (DGVCL)",
+    gridRegion: "Western Grid (Gujarat — Demo)",
     baselineAnnualTco2e: 5280,
   },
 ];
@@ -112,6 +113,7 @@ export interface CategoryConfig {
   /** Illustrative demo reference multiplier (kgCO2e per unit) — NOT a certified regulatory factor */
   illustrativeDemoKgPerUnit: Record<ActivityUnit, number>;
   demoNote: string;
+  geographicDefault: string;
 }
 
 export const CATEGORY_CONFIGS: CategoryConfig[] = [
@@ -128,7 +130,9 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       tonnes: 0,
       SCM: 0,
     },
-    demoNote: "Illustrative grid-power demo multiplier (0.72 kgCO2e/kWh, non-certified)",
+    demoNote:
+      "Illustrative grid-power demo multiplier (0.72 kgCO2e/kWh, non-certified)",
+    geographicDefault: "India — Regional Grid (Illustrative Demo)",
   },
   {
     category: "Diesel",
@@ -143,7 +147,9 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       tonnes: 0,
       SCM: 0,
     },
-    demoNote: "Illustrative stationary/fleet diesel demo multiplier (2.68 kgCO2e/L, non-certified)",
+    demoNote:
+      "Illustrative stationary/fleet diesel demo multiplier (2.68 kgCO2e/Litre, non-certified)",
+    geographicDefault: "India — Stationary & Yard Fleet (Illustrative Demo)",
   },
   {
     category: "Natural Gas & Fuels",
@@ -159,6 +165,7 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       SCM: 2.02,
     },
     demoNote: "Illustrative thermal fuel demo multiplier (non-certified)",
+    geographicDefault: "India — Industrial PNG (Illustrative Demo)",
   },
   {
     category: "Business Travel",
@@ -173,7 +180,9 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       tonnes: 0,
       SCM: 0,
     },
-    demoNote: "Illustrative blended travel demo multiplier (0.16 kgCO2e/km, non-certified)",
+    demoNote:
+      "Illustrative blended travel demo multiplier (0.16 kgCO2e/km, non-certified)",
+    geographicDefault: "India — Domestic Air/Rail/Road (Illustrative Demo)",
   },
   {
     category: "Freight & Logistics",
@@ -189,6 +198,7 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       SCM: 0,
     },
     demoNote: "Illustrative road freight demo multiplier (non-certified)",
+    geographicDefault: "India — Heavy Road Freight (Illustrative Demo)",
   },
   {
     category: "Waste Generation",
@@ -203,7 +213,9 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       tonnes: 420,
       SCM: 0,
     },
-    demoNote: "Illustrative industrial landfill/ETP sludge demo multiplier (non-certified)",
+    demoNote:
+      "Illustrative industrial landfill/ETP sludge demo multiplier (non-certified)",
+    geographicDefault: "India — Industrial Waste Disposal (Illustrative Demo)",
   },
   {
     category: "Purchased Materials",
@@ -219,6 +231,7 @@ export const CATEGORY_CONFIGS: CategoryConfig[] = [
       SCM: 0,
     },
     demoNote: "Illustrative raw alloy/feedstock demo multiplier (non-certified)",
+    geographicDefault: "India — Upstream Supply Chain (Illustrative Demo)",
   },
 ];
 
@@ -246,7 +259,7 @@ interface MonthlyBlueprint {
 }
 
 const ORG_SCALE: Record<string, number> = {
-  "org-bharat-forgeworks": 1.0,
+  "org-ecoforge-pune": 1.0,
   "org-kaveri-castings": 0.72,
   "org-vindhya-textiles": 1.28,
 };
@@ -254,7 +267,7 @@ const ORG_SCALE: Record<string, number> = {
 const FY26_27_BLUEPRINT: MonthlyBlueprint[] = [
   { monthKey: "Apr", datePrefix: "2026-04", elecKwh: 198000, dieselL: 16400, gasScm: 11200, travelKm: 18400, freightKm: 28000, wasteTonnes: 34, materialTonnes: 38 },
   { monthKey: "May", datePrefix: "2026-05", elecKwh: 214000, dieselL: 19800, gasScm: 11600, travelKm: 21000, freightKm: 29400, wasteTonnes: 37, materialTonnes: 40 },
-  { monthKey: "Jun", datePrefix: "2026-06", elecKwh: 206000, dieselL: 22400, gasScm: 11000, travelKm: 19600, freightKm: 27600, wasteTonnes: 36, materialTonnes: 37 },
+  { monthKey: "Jun", datePrefix: "2026-06", elecKwh: 206000, dieselL: 24800, gasScm: 11000, travelKm: 19600, freightKm: 27600, wasteTonnes: 36, materialTonnes: 37 },
   { monthKey: "Jul", datePrefix: "2026-07", elecKwh: 192000, dieselL: 17500, gasScm: 10800, travelKm: 16900, freightKm: 26500, wasteTonnes: 33, materialTonnes: 36 },
   { monthKey: "Aug", datePrefix: "2026-08", elecKwh: 196000, dieselL: 15800, gasScm: 10500, travelKm: 22400, freightKm: 27900, wasteTonnes: 32, materialTonnes: 35 },
   { monthKey: "Sep", datePrefix: "2026-09", elecKwh: 204000, dieselL: 14900, gasScm: 10900, travelKm: 24800, freightKm: 30200, wasteTonnes: 35, materialTonnes: 38 },
@@ -296,6 +309,14 @@ function buildOrgActivitiesForYear(
     const wasteQty = Number((row.wasteTonnes * scale).toFixed(1));
     const matQty = Number((row.materialTonnes * scale).toFixed(1));
 
+    const factorYear = yearTag === "fy26" ? "FY 2026–27 (Demo)" : "FY 2025–26 (Demo)";
+    const baseAudit = {
+      createdAt: `${row.datePrefix}-${row.datePrefix === "2026-12" ? "06" : "28"}`,
+      updatedAt: `${row.datePrefix}-${row.datePrefix === "2026-12" ? "06" : "28"}`,
+      lastAction: "Seeded Demo" as const,
+      responsibleUser: "Kritika",
+    };
+
     records.push(
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-elec`,
@@ -311,6 +332,13 @@ function buildOrgActivitiesForYear(
         monthKey: row.monthKey,
         notes: `${org.gridRegion} utility meter log (illustrative demo)`,
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 0.72,
+        factorUnit: "kgCO2e / kWh",
+        factorSource: "EcoTracker Illustrative Grid Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: `${org.state}, India`,
+        audit: baseAudit,
       },
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-diesel`,
@@ -324,8 +352,18 @@ function buildOrgActivitiesForYear(
         co2eKg: Math.round(dieselQty * 2.68),
         date: `${row.datePrefix}-${daySuffix}`,
         monthKey: row.monthKey,
-        notes: "500 kVA standby DG & yard material handling",
+        notes:
+          row.monthKey === "Jun" && yearTag === "fy26"
+            ? undefined // Intentional data-quality demo example: missing notes on Jun spike
+            : "500 kVA standby DG & yard material handling",
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 2.68,
+        factorUnit: "kgCO2e / Litre",
+        factorSource: "EcoTracker Illustrative Diesel Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: `${org.state}, India`,
+        audit: baseAudit,
       },
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-gas`,
@@ -341,6 +379,13 @@ function buildOrgActivitiesForYear(
         monthKey: row.monthKey,
         notes: "Piped natural gas boiler & curing line",
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 2.02,
+        factorUnit: "kgCO2e / SCM",
+        factorSource: "EcoTracker Illustrative Thermal Fuel Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: `${org.state}, India`,
+        audit: baseAudit,
       },
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-travel`,
@@ -356,6 +401,13 @@ function buildOrgActivitiesForYear(
         monthKey: row.monthKey,
         notes: "Domestic flights, rail & cab reimbursements",
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 0.16,
+        factorUnit: "kgCO2e / km",
+        factorSource: "EcoTracker Illustrative Travel Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: "India — Domestic",
+        audit: baseAudit,
       },
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-freight`,
@@ -371,6 +423,13 @@ function buildOrgActivitiesForYear(
         monthKey: row.monthKey,
         notes: "Heavy commercial vehicle dispatches",
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 0.85,
+        factorUnit: "kgCO2e / km",
+        factorSource: "EcoTracker Illustrative Road Freight Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: "India — Inter-state Corridors",
+        audit: baseAudit,
       },
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-waste`,
@@ -386,6 +445,13 @@ function buildOrgActivitiesForYear(
         monthKey: row.monthKey,
         notes: "Hazardous & non-hazardous industrial waste manifest",
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 420,
+        factorUnit: "kgCO2e / tonne",
+        factorSource: "EcoTracker Illustrative Waste Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: `${org.state}, India`,
+        audit: baseAudit,
       },
       {
         id: `${org.id}-${yearTag}-${row.monthKey}-materials`,
@@ -401,6 +467,13 @@ function buildOrgActivitiesForYear(
         monthKey: row.monthKey,
         notes: "Primary steel billets / resin & corrugated packaging",
         sourceLabel: "Illustrative Demo Multiplier",
+        factorTier: "illustrative",
+        emissionFactorValue: 1450,
+        factorUnit: "kgCO2e / tonne",
+        factorSource: "EcoTracker Illustrative Materials Demo Reference (Non-Certified)",
+        factorYear,
+        geographicApplicability: "India — Upstream Vendors",
+        audit: baseAudit,
       }
     );
   }
@@ -418,67 +491,55 @@ export const INITIAL_DEMO_ACTIVITIES: ActivityRecord[] = DEMO_ORGANIZATIONS.flat
 export const INITIAL_REDUCTION_INITIATIVES: ReductionInitiative[] = [
   {
     id: "init-rooftop-solar",
-    organizationId: "org-bharat-forgeworks",
+    organizationId: "org-ecoforge-pune",
     title: "850 kWp Rooftop Solar + Open-Access PPA",
     category: "Electricity",
     targetScope: "Scope 2",
     status: "Active",
     adoptionPct: 65,
     maxAnnualAbatementTco2e: 640,
-    estimatedCapexLakhs: 310,
-    estimatedAnnualSavingsLakhs: 94,
-    paybackMonths: 40,
-    owner: "R. Deshmukh (Plant Utilities)",
+    owner: "Kritika (Sustainability Manager)",
     timeline: "Q2 FY26 – Q1 FY27",
     description:
-      "Phase 1 rooftop array operational; Phase 2 group-captive solar wheeling under MSEDCL approval.",
+      "Phase 1 rooftop array operational; Phase 2 group-captive solar wheeling under review.",
   },
   {
     id: "init-vfd-compressors",
-    organizationId: "org-bharat-forgeworks",
+    organizationId: "org-ecoforge-pune",
     title: "VFD Retrofit on Air Compressors & Induction Furnaces",
     category: "Electricity",
     targetScope: "Scope 2",
     status: "Active",
     adoptionPct: 80,
     maxAnnualAbatementTco2e: 215,
-    estimatedCapexLakhs: 48,
-    estimatedAnnualSavingsLakhs: 29,
-    paybackMonths: 20,
-    owner: "S. Kulkarni (Maintenance)",
+    owner: "S. Kulkarni (Plant Maintenance)",
     timeline: "Q1 FY26 – Q4 FY26",
     description:
-      "Variable frequency drives and leak-audit program reducing off-peak idle kWh draw.",
+      "Variable frequency drives and compressed-air leak audit reducing off-peak idle kWh draw.",
   },
   {
     id: "init-dg-bess",
-    organizationId: "org-bharat-forgeworks",
+    organizationId: "org-ecoforge-pune",
     title: "Hybrid BESS Peak Shaving to Curtail DG Diesel",
     category: "Diesel",
     targetScope: "Scope 1",
     status: "Planned",
     adoptionPct: 30,
     maxAnnualAbatementTco2e: 195,
-    estimatedCapexLakhs: 125,
-    estimatedAnnualSavingsLakhs: 38,
-    paybackMonths: 39,
     owner: "R. Deshmukh (Plant Utilities)",
     timeline: "Q4 FY26 – Q2 FY27",
     description:
-      "400 kWh lithium-iron-phosphate battery bank bridging short feeder trips to avoid cold-starting 500 kVA DG sets.",
+      "400 kWh battery bank bridging short feeder trips to avoid cold-starting 500 kVA DG sets.",
   },
   {
     id: "init-ev-milkrun",
-    organizationId: "org-bharat-forgeworks",
-    title: "Regional EV Freight Milk-Run (Chakan–Pimpri Corridor)",
+    organizationId: "org-ecoforge-pune",
+    title: "Regional EV Freight Milk-Run (Pune Industrial Corridor)",
     category: "Freight & Logistics",
     targetScope: "Scope 3",
     status: "Planned",
     adoptionPct: 25,
     maxAnnualAbatementTco2e: 140,
-    estimatedCapexLakhs: 65,
-    estimatedAnnualSavingsLakhs: 18,
-    paybackMonths: 43,
     owner: "A. Nair (Supply Chain)",
     timeline: "Q1 FY27 – Q3 FY27",
     description:
@@ -486,20 +547,17 @@ export const INITIAL_REDUCTION_INITIATIVES: ReductionInitiative[] = [
   },
   {
     id: "init-waste-coprocessing",
-    organizationId: "org-bharat-forgeworks",
+    organizationId: "org-ecoforge-pune",
     title: "Zero-Landfill Scrap Segregation & Sludge Co-Processing",
     category: "Waste Generation",
     targetScope: "Scope 3",
     status: "Completed",
     adoptionPct: 100,
     maxAnnualAbatementTco2e: 92,
-    estimatedCapexLakhs: 18,
-    estimatedAnnualSavingsLakhs: 11,
-    paybackMonths: 20,
     owner: "M. Joshi (EHS)",
     timeline: "Completed Oct 2026",
     description:
-      "Diverting oily mill scale and ETP filter cake to authorized cement kiln co-processing.",
+      "Diverting oily mill scale and ETP filter cake to authorized kiln co-processing.",
   },
   // Kaveri Precision Castings
   {
@@ -511,12 +569,10 @@ export const INITIAL_REDUCTION_INITIATIVES: ReductionInitiative[] = [
     status: "Active",
     adoptionPct: 70,
     maxAnnualAbatementTco2e: 510,
-    estimatedCapexLakhs: 145,
-    estimatedAnnualSavingsLakhs: 68,
-    paybackMonths: 26,
     owner: "V. Subramanian (Energy Lead)",
     timeline: "Q2 FY26 – Q4 FY26",
-    description: "Contracting Tirunelveli wind generation for foundry induction melting shift.",
+    description:
+      "Contracting wind generation for foundry induction melting shifts.",
   },
   {
     id: "init-kaveri-sand",
@@ -527,12 +583,10 @@ export const INITIAL_REDUCTION_INITIATIVES: ReductionInitiative[] = [
     status: "Active",
     adoptionPct: 55,
     maxAnnualAbatementTco2e: 135,
-    estimatedCapexLakhs: 52,
-    estimatedAnnualSavingsLakhs: 21,
-    paybackMonths: 30,
     owner: "P. Natarajan (Foundry Ops)",
     timeline: "Q3 FY26 – Q1 FY27",
-    description: "Closed-loop green sand reclamation lowering virgin silica transport and landfilling.",
+    description:
+      "Closed-loop green sand reclamation lowering virgin silica transport and landfilling.",
   },
   // Vindhya Technical Textiles
   {
@@ -544,12 +598,10 @@ export const INITIAL_REDUCTION_INITIATIVES: ReductionInitiative[] = [
     status: "Active",
     adoptionPct: 60,
     maxAnnualAbatementTco2e: 890,
-    estimatedCapexLakhs: 410,
-    estimatedAnnualSavingsLakhs: 132,
-    paybackMonths: 37,
     owner: "H. Patel (Boiler & Utilities)",
     timeline: "Q1 FY26 – Q1 FY27",
-    description: "Replacing fossil thermal oil heating with agro-residue briquette steam boilers.",
+    description:
+      "Replacing fossil thermal oil heating with agro-residue briquette steam boilers.",
   },
   {
     id: "init-vindhya-zld",
@@ -560,19 +612,25 @@ export const INITIAL_REDUCTION_INITIATIVES: ReductionInitiative[] = [
     status: "Planned",
     adoptionPct: 40,
     maxAnnualAbatementTco2e: 420,
-    estimatedCapexLakhs: 95,
-    estimatedAnnualSavingsLakhs: 44,
-    paybackMonths: 26,
     owner: "D. Mehta (Process Engg)",
     timeline: "Q4 FY26 – Q2 FY27",
-    description: "Plate heat exchangers recovering 65°C effluent heat before ETP treatment.",
+    description:
+      "Plate heat exchangers recovering 65°C effluent heat before ETP treatment.",
   },
 ];
+
+export const DEFAULT_SCENARIO_PARAMETERS: ScenarioParameters = {
+  electricityReductionPct: 15,
+  dieselReductionPct: 20,
+  travelReductionPct: 25,
+  wasteReductionPct: 30,
+  renewableElectricityPct: 40,
+};
 
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
     id: "notif-1",
-    title: "October Scope 2 peak detected",
+    title: "October Scope 2 peak detected at EcoForge Pune",
     description:
       "Grid electricity intake increased 6.9% MoM in Oct due to festival-shift furnace runs.",
     timestamp: "2 hours ago",
@@ -582,19 +640,19 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   },
   {
     id: "notif-2",
-    title: "Q3 Diesel log batch verified",
+    title: "Data quality check: June DG diesel notes missing",
     description:
-      "Captive DG fuel receipts for Oct–Nov reconciled against plant weighbridge entries.",
+      "June Captive DG Sets record has missing operational notes and +41% volume variance.",
     timestamp: "Yesterday",
-    severity: "success",
+    severity: "warning",
     read: false,
     href: "/activities",
   },
   {
     id: "notif-3",
-    title: "BRSR Core demo template ready",
+    title: "Executive summary ready for review, Kritika",
     description:
-      "FY26–27 YTD Scope 1 & 2 illustrative summary can now be exported as CSV or Print PDF.",
+      "FY26–27 YTD illustrative Scope 1–3 report pack can be previewed, printed, or exported.",
     timestamp: "3 days ago",
     severity: "info",
     read: true,
@@ -608,6 +666,7 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   defaultUnitSystem: "metric-tonnes",
   notifyWeeklyDigest: true,
   notifySpikeAlerts: true,
-  auditorName: "Arjun Verma",
-  auditorEmail: "arjun.verma@ecotracker-demo.in",
+  auditorName: "Kritika",
+  auditorRole: "Sustainability Manager",
+  auditorEmail: "kritika@ecoforge-demo.in",
 };

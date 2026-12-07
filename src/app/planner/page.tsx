@@ -3,8 +3,9 @@
 import React, { useMemo, useState } from "react";
 import {
   CheckCircle2,
-  IndianRupee,
   Plus,
+  RotateCcw,
+  SlidersHorizontal,
   Target,
   TrendingDown,
   X,
@@ -12,6 +13,7 @@ import {
 import { CATEGORY_CONFIGS } from "@/data/demoData";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
 import { ReductionForecastChart } from "@/components/charts/ReductionForecastChart";
+import { ScenarioComparisonChart } from "@/components/charts/ScenarioComparisonChart";
 import {
   Card,
   DemoBanner,
@@ -33,9 +35,14 @@ import {
 export default function PlannerPage() {
   const {
     currentOrganization,
+    currentPeriod,
     orgInitiatives,
     updateInitiative,
     addInitiative,
+    scenarioParams,
+    updateScenarioParams,
+    resetScenarioParams,
+    scenarioResult,
     showToast,
   } = useEcoTracker();
 
@@ -44,8 +51,6 @@ export default function PlannerPage() {
   const [category, setCategory] = useState<ActivityCategory>("Electricity");
   const [scope, setScope] = useState<EmissionScope>("Scope 2");
   const [maxAbatement, setMaxAbatement] = useState("120");
-  const [capex, setCapex] = useState("45");
-  const [savings, setSavings] = useState("15");
   const [owner, setOwner] = useState("");
   const [description, setDescription] = useState("");
   const [formError, setFormError] = useState("");
@@ -57,29 +62,6 @@ export default function PlannerPage() {
           .reduce((acc, init) => acc + computeInitiativeAbatement(init), 0)
           .toFixed(1)
       ),
-    [orgInitiatives]
-  );
-
-  const totalAnnualSavingsLakhs = useMemo(
-    () =>
-      Number(
-        orgInitiatives
-          .reduce(
-            (acc, init) =>
-              acc +
-              (init.status === "Completed"
-                ? init.estimatedAnnualSavingsLakhs
-                : (init.estimatedAnnualSavingsLakhs * init.adoptionPct) / 100),
-            0
-          )
-          .toFixed(1)
-      ),
-    [orgInitiatives]
-  );
-
-  const totalCapexLakhs = useMemo(
-    () =>
-      orgInitiatives.reduce((acc, init) => acc + init.estimatedCapexLakhs, 0),
     [orgInitiatives]
   );
 
@@ -105,8 +87,6 @@ export default function PlannerPage() {
   const handleCreateInitiative = (e: React.FormEvent) => {
     e.preventDefault();
     const abVal = Number(maxAbatement);
-    const capVal = Number(capex);
-    const savVal = Number(savings);
 
     if (!title.trim() || Number.isNaN(abVal) || abVal <= 0) {
       setFormError("Enter an initiative title and positive abatement target.");
@@ -121,10 +101,7 @@ export default function PlannerPage() {
       status: "Planned",
       adoptionPct: 50,
       maxAnnualAbatementTco2e: abVal,
-      estimatedCapexLakhs: Number.isNaN(capVal) ? 0 : capVal,
-      estimatedAnnualSavingsLakhs: Number.isNaN(savVal) ? 0 : savVal,
-      paybackMonths: savVal > 0 ? Math.round((capVal / savVal) * 12) : 36,
-      owner: owner.trim() || "Plant Engineering Team",
+      owner: owner.trim() || "Kritika (Sustainability Manager)",
       timeline: "Q4 FY26 – Q2 FY27",
       description:
         description.trim() ||
@@ -138,15 +115,198 @@ export default function PlannerPage() {
     setShowCreateModal(false);
   };
 
+  const sliders = [
+    {
+      key: "electricityReductionPct" as const,
+      label: "Electricity Demand Reduction",
+      scope: "Scope 2",
+      value: scenarioParams.electricityReductionPct,
+      hint: "VFD retrofits, compressor leak audits & furnace scheduling",
+    },
+    {
+      key: "renewableElectricityPct" as const,
+      label: "Renewable Electricity Adoption",
+      scope: "Scope 2",
+      value: scenarioParams.renewableElectricityPct,
+      hint: "Rooftop solar + open-access renewable wheeling on remaining load",
+    },
+    {
+      key: "dieselReductionPct" as const,
+      label: "Diesel Consumption Reduction",
+      scope: "Scope 1",
+      value: scenarioParams.dieselReductionPct,
+      hint: "BESS peak-shaving & yard forklift electrification",
+    },
+    {
+      key: "travelReductionPct" as const,
+      label: "Business Travel Reduction",
+      scope: "Scope 3",
+      value: scenarioParams.travelReductionPct,
+      hint: "Virtual vendor audits & rail preference over short-haul flights",
+    },
+    {
+      key: "wasteReductionPct" as const,
+      label: "Waste Generation Reduction",
+      scope: "Scope 3",
+      value: scenarioParams.wasteReductionPct,
+      hint: "Scrap segregation & industrial co-processing diversion",
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <DemoBanner />
 
-      {/* Top Planner KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* WHAT-IF SUSTAINABILITY SIMULATOR */}
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-col gap-3 border-b border-emerald-500/15 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-base font-semibold text-white">
+                What-If Sustainability Scenario Simulator
+              </h2>
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                Deterministic Estimate
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-emerald-100/60">
+              Modeled directly from {currentOrganization.name} logged activity data (
+              {currentPeriod.shortLabel}). Forecasts are estimates, not guaranteed outcomes.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={resetScenarioParams}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-emerald-500/20 bg-[#08120e] px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/10"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset Sliders
+          </button>
+        </div>
+
+        {/* Scenario Summary KPIs */}
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-4">
+            <p className="text-[11px] text-emerald-100/60">Current Baseline</p>
+            <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+              {formatNumberIN(scenarioResult.baselineTotalTco2e, 1)}{" "}
+              <span className="text-xs font-normal text-emerald-100/55">
+                tCO2e
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4">
+            <p className="text-[11px] text-emerald-200/80">
+              Projected Emissions (Estimate)
+            </p>
+            <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-emerald-300">
+              {formatNumberIN(scenarioResult.projectedTotalTco2e, 1)}{" "}
+              <span className="text-xs font-normal text-emerald-200/70">
+                tCO2e
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-teal-400/25 bg-teal-400/10 p-4">
+            <p className="text-[11px] text-teal-200/80">
+              Estimated Emissions Saved
+            </p>
+            <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-teal-300">
+              -{formatNumberIN(scenarioResult.savedTco2e, 1)}{" "}
+              <span className="text-xs font-normal text-teal-200/70">
+                tCO2e
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-4">
+            <p className="text-[11px] text-emerald-100/60">
+              Estimated Percentage Reduction
+            </p>
+            <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-emerald-300">
+              -{scenarioResult.reductionPct}%
+            </p>
+          </div>
+        </div>
+
+        {/* Sliders + Before/After Chart */}
+        <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <div className="space-y-3.5 xl:col-span-5">
+            {sliders.map((s) => (
+              <div
+                key={s.key}
+                className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-white">{s.label}</span>
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      {s.scope}
+                    </span>
+                  </div>
+                  <span className="font-mono font-semibold tabular-nums text-emerald-300">
+                    {s.value}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={s.value}
+                  onChange={(e) =>
+                    updateScenarioParams({ [s.key]: Number(e.target.value) })
+                  }
+                  aria-label={s.label}
+                  className="mt-2 w-full accent-emerald-500"
+                />
+                <p className="mt-1 text-[11px] text-emerald-100/50">
+                  {s.hint}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col justify-between gap-4 xl:col-span-7">
+            <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-4">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-emerald-100/75">
+                Before vs. After Scope-Wise Impact (Estimate)
+              </h3>
+              <ScenarioComparisonChart data={scenarioResult.scopeImpact} />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {scenarioResult.scopeImpact.map((item) => (
+                <div
+                  key={item.scope}
+                  className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5 text-xs"
+                >
+                  <ScopeBadge scope={item.scope} />
+                  <div className="mt-2 space-y-0.5 font-mono tabular-nums">
+                    <p className="text-[11px] text-emerald-100/60">
+                      Baseline: {formatNumberIN(item.baselineTco2e, 1)} t
+                    </p>
+                    <p className="text-sm font-semibold text-white">
+                      Projected: {formatNumberIN(item.projectedTco2e, 1)} t
+                    </p>
+                    <p className="text-[11px] text-emerald-300">
+                      Saved: -{formatNumberIN(item.savedTco2e, 1)} tCO2e
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Reduction Initiatives Pipeline */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-emerald-100/65">
-            <span>Modeled Annual Abatement</span>
+            <span>Initiative Pipeline Abatement (Est.)</span>
             <TrendingDown className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-emerald-300">
@@ -156,39 +316,20 @@ export default function PlannerPage() {
             </span>
           </p>
           <p className="mt-1 text-[11px] text-emerald-100/55">
-            {baselineReductionPct}% vs. {currentOrganization.baselineAnnualTco2e} t baseline
+            {baselineReductionPct}% vs. {currentOrganization.baselineAnnualTco2e} t annual baseline
           </p>
         </Card>
 
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-emerald-100/65">
-            <span>Estimated OpEx Savings</span>
-            <IndianRupee className="h-4 w-4 text-emerald-400" />
-          </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-white">
-            ₹{formatNumberIN(totalAnnualSavingsLakhs, 1)}{" "}
-            <span className="text-xs font-normal text-emerald-200/70">
-              Lakhs/yr
-            </span>
-          </p>
-          <p className="mt-1 text-[11px] text-emerald-100/55">
-            Weighted by active adoption sliders
-          </p>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-xs text-emerald-100/65">
-            <span>Total Planned CapEx</span>
+            <span>Tracked Initiatives</span>
             <Target className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-white">
-            ₹{totalCapexLakhs.toLocaleString("en-IN")}{" "}
-            <span className="text-xs font-normal text-emerald-200/70">
-              Lakhs
-            </span>
+            {orgInitiatives.length}
           </p>
           <p className="mt-1 text-[11px] text-emerald-100/55">
-            Across {orgInitiatives.length} plant initiatives
+            Active, planned &amp; completed plant projects
           </p>
         </Card>
 
@@ -205,19 +346,19 @@ export default function PlannerPage() {
         </Card>
       </div>
 
-      {/* Forecast Chart */}
+      {/* Forecast Trajectory Chart */}
       <Card className="p-5 sm:p-6">
         <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-semibold text-white">
-              Quarterly Decarbonization Trajectory
+              Quarterly Initiative Rollout Trajectory (Estimate)
             </h2>
             <p className="text-xs text-emerald-100/60">
-              Adjust adoption sliders below to see immediate forecast updates
+              Updates dynamically as you adjust initiative adoption sliders below
             </p>
           </div>
           <span className="font-mono text-xs text-emerald-300">
-            Net Trajectory: -{baselineReductionPct}% vs. baseline
+            Estimated Trajectory: -{baselineReductionPct}% vs. baseline
           </span>
         </div>
         <ReductionForecastChart data={forecastData} />
@@ -228,7 +369,7 @@ export default function PlannerPage() {
         <EmptyState
           icon={<Target className="h-5 w-5" />}
           title="No reduction initiatives configured"
-          description="Create an energy, fuel, or logistics abatement project to model annual tCO2e savings."
+          description="Create an energy, fuel, or logistics abatement project to model annual tCO2e reductions."
           action={
             <button
               type="button"
@@ -302,7 +443,7 @@ export default function PlannerPage() {
                     </span>
                     <span className="font-mono font-semibold tabular-nums text-emerald-300">
                       {init.status === "Completed" ? 100 : init.adoptionPct}%
-                      &nbsp;&middot;&nbsp;-{realizedAbatement} tCO2e/yr
+                      &nbsp;&middot;&nbsp;-{realizedAbatement} tCO2e/yr (est.)
                     </span>
                   </div>
                   <input
@@ -322,24 +463,18 @@ export default function PlannerPage() {
                   />
                 </div>
 
-                <div className="mt-4 grid grid-cols-3 gap-2 border-t border-emerald-500/10 pt-3 text-[11px]">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-emerald-500/10 pt-3 text-[11px]">
                   <div>
-                    <span className="text-emerald-100/45">CapEx</span>
-                    <p className="font-mono font-medium tabular-nums text-white">
-                      ₹{init.estimatedCapexLakhs}L
-                    </p>
+                    <span className="text-emerald-100/45">Timeline: </span>
+                    <span className="font-medium text-emerald-100/85">
+                      {init.timeline}
+                    </span>
                   </div>
-                  <div>
-                    <span className="text-emerald-100/45">Payback</span>
-                    <p className="font-mono font-medium tabular-nums text-white">
-                      {init.paybackMonths} mo
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-emerald-100/45">Lead</span>
-                    <p className="truncate font-medium text-emerald-100/80">
+                  <div className="truncate">
+                    <span className="text-emerald-100/45">Lead: </span>
+                    <span className="font-medium text-emerald-100/85">
                       {init.owner}
-                    </p>
+                    </span>
                   </div>
                 </div>
               </Card>
@@ -425,43 +560,17 @@ export default function PlannerPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs text-emerald-100/80">
-                    Max Abatement (t/yr)
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={maxAbatement}
-                    onChange={(e) => setMaxAbatement(e.target.value)}
-                    className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-sm tabular-nums text-white focus:border-emerald-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-emerald-100/80">
-                    CapEx (₹ Lakhs)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={capex}
-                    onChange={(e) => setCapex(e.target.value)}
-                    className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-sm tabular-nums text-white focus:border-emerald-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-emerald-100/80">
-                    Savings (₹L/yr)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={savings}
-                    onChange={(e) => setSavings(e.target.value)}
-                    className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-sm tabular-nums text-white focus:border-emerald-400 focus:outline-none"
-                  />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs text-emerald-100/80">
+                  Estimated Max Annual Abatement (tCO2e/yr)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={maxAbatement}
+                  onChange={(e) => setMaxAbatement(e.target.value)}
+                  className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-sm tabular-nums text-white focus:border-emerald-400 focus:outline-none"
+                />
               </div>
 
               <div>
@@ -472,7 +581,7 @@ export default function PlannerPage() {
                   type="text"
                   value={owner}
                   onChange={(e) => setOwner(e.target.value)}
-                  placeholder="e.g., S. Kulkarni (Utilities)"
+                  placeholder="e.g., Kritika (Sustainability Manager)"
                   className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </div>

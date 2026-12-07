@@ -9,6 +9,7 @@ import {
   CalendarRange,
   CheckCheck,
   ChevronDown,
+  Compass,
   Menu,
   Plus,
   RotateCcw,
@@ -61,6 +62,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
     periodId,
     setPeriodId,
     openAddActivityModal,
+    startGuidedDemo,
     notifications,
     unreadCount,
     markNotificationRead,
@@ -96,7 +98,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   }, [pathname]);
 
   const meta = PAGE_HEADINGS[pathname] ?? PAGE_HEADINGS["/"];
-  const firstName = settings.auditorName.split(" ")[0] || "Arjun";
+  const firstName = settings.auditorName.split(" ")[0] || "Kritika";
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-emerald-500/15 bg-[#060b09]/85 px-4 py-3.5 backdrop-blur-xl sm:px-6 lg:px-8">
@@ -161,6 +163,20 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-emerald-200/60" />
           </div>
+
+          {/* Start Guided Demo Button */}
+          <button
+            type="button"
+            onClick={() => {
+              router.push("/");
+              startGuidedDemo();
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+          >
+            <Compass className="h-3.5 w-3.5 text-emerald-300" />
+            <span className="hidden sm:inline">Start Guided Demo</span>
+            <span className="sm:hidden">Demo</span>
+          </button>
 
           {/* Quick Add Activity Button */}
           <button
@@ -294,7 +310,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
                     </div>
                   </div>
                   <p className="mt-2 rounded-lg bg-emerald-950/50 px-2 py-1 text-[10px] text-emerald-300/85">
-                    Role: Sustainability &amp; Plant Ops Lead (Demo)
+                    Role: {settings.auditorRole} (Demo)
                   </p>
                 </div>
 

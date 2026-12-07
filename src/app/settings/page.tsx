@@ -146,6 +146,7 @@ function WorkspacePreferencesForm({
   onReset: () => void;
 }) {
   const [auditorName, setAuditorName] = useState(settings.auditorName);
+  const [auditorRole, setAuditorRole] = useState(settings.auditorRole);
   const [auditorEmail, setAuditorEmail] = useState(settings.auditorEmail);
   const [alertThreshold, setAlertThreshold] = useState(
     String(settings.alertThresholdPct)
@@ -161,6 +162,7 @@ function WorkspacePreferencesForm({
     e.preventDefault();
     onSave({
       auditorName: auditorName.trim() || settings.auditorName,
+      auditorRole: auditorRole.trim() || settings.auditorRole,
       auditorEmail: auditorEmail.trim() || settings.auditorEmail,
       alertThresholdPct: Math.min(
         50,
@@ -191,10 +193,10 @@ function WorkspacePreferencesForm({
       </div>
 
       <form onSubmit={handleSavePreferences} className="mt-5 space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-emerald-100/80">
-              Lead Operator Name
+              Demo User Name
             </label>
             <input
               type="text"
@@ -205,7 +207,18 @@ function WorkspacePreferencesForm({
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-emerald-100/80">
-              Operator Email
+              Role
+            </label>
+            <input
+              type="text"
+              value={auditorRole}
+              onChange={(e) => setAuditorRole(e.target.value)}
+              className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3.5 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-emerald-100/80">
+              Email
             </label>
             <input
               type="email"
@@ -324,12 +337,23 @@ export default function SettingsPage() {
           onSave={updateCurrentOrganization}
         />
         <WorkspacePreferencesForm
-          key={`${settings.auditorEmail}-${settings.alertThresholdPct}-${settings.defaultUnitSystem}`}
+          key={`${settings.auditorName}-${settings.auditorRole}-${settings.auditorEmail}-${settings.alertThresholdPct}-${settings.defaultUnitSystem}`}
           settings={settings}
           onSave={updateSettings}
           onReset={resetDemoWorkspace}
         />
       </div>
+
+      <Card className="p-4 text-xs text-emerald-100/65">
+        <strong className="text-emerald-200">Persistence Notice:</strong>{" "}
+        Changes to activity records, organization details, scenario simulator sliders,
+        and preferences are persisted locally in your browser via{" "}
+        <code className="rounded bg-emerald-950/60 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
+          localStorage
+        </code>{" "}
+        across page navigation and browser refreshes. No cloud synchronization or
+        multi-user backend is active in this prototype.
+      </Card>
     </div>
   );
 }

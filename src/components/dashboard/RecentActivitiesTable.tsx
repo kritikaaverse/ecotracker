@@ -2,7 +2,14 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardList, Edit3, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  ClipboardList,
+  Edit3,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
 import {
   Card,
@@ -15,7 +22,7 @@ import { ActivityRecord } from "@/types/ecotracker";
 export function RecentActivitiesTable({
   activities,
   title = "Recent Activity Records",
-  subtitle = "Latest verified & illustrative plant activity logs",
+  subtitle = "Latest illustrative & custom plant activity logs",
   showActions = false,
   limit,
 }: {
@@ -29,6 +36,7 @@ export function RecentActivitiesTable({
     isTransitioning,
     openAddActivityModal,
     openEditActivityModal,
+    openCalculationModal,
     deleteActivity,
   } = useEcoTracker();
 
@@ -86,8 +94,8 @@ export function RecentActivitiesTable({
                 <th className="px-4 py-3">Scope</th>
                 <th className="px-4 py-3 text-right">Quantity</th>
                 <th className="px-4 py-3 text-right">CO2e Emissions</th>
-                <th className="px-5 py-3 text-right">Date</th>
-                {showActions && <th className="px-4 py-3 text-right">Actions</th>}
+                <th className="px-4 py-3 text-right">Date</th>
+                <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-emerald-500/10">
@@ -99,7 +107,10 @@ export function RecentActivitiesTable({
                   <td className="px-5 py-3.5">
                     <p className="font-medium text-emerald-50">{act.name}</p>
                     <p className="text-[11px] text-emerald-100/50">
-                      {act.facility}
+                      {act.facility} &middot;{" "}
+                      <span className="text-emerald-300/75">
+                        {act.sourceLabel}
+                      </span>
                     </p>
                   </td>
                   <td className="px-4 py-3.5 text-emerald-100/80">
@@ -119,33 +130,45 @@ export function RecentActivitiesTable({
                       {act.co2eKg.toLocaleString("en-IN")} kg
                     </span>
                   </td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-emerald-100/65">
+                  <td className="px-4 py-3.5 text-right font-mono tabular-nums text-emerald-100/65">
                     {act.date}
                   </td>
-                  {showActions && (
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditActivityModal(act)}
-                          className="rounded-lg p-1.5 text-emerald-200/70 transition hover:bg-emerald-500/15 hover:text-emerald-200"
-                          title="Edit activity"
-                          aria-label={`Edit ${act.name}`}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteActivity(act.id)}
-                          className="rounded-lg p-1.5 text-rose-300/70 transition hover:bg-rose-500/15 hover:text-rose-300"
-                          title="Delete activity"
-                          aria-label={`Delete ${act.name}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  )}
+                  <td className="px-5 py-3.5 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openCalculationModal(act)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+                        title="View calculation details"
+                        aria-label={`View calculation for ${act.name}`}
+                      >
+                        <Calculator className="h-3 w-3" />
+                        <span className="hidden sm:inline">View Calculation</span>
+                      </button>
+                      {showActions && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditActivityModal(act)}
+                            className="rounded-lg p-1.5 text-emerald-200/70 transition hover:bg-emerald-500/15 hover:text-emerald-200"
+                            title="Edit activity"
+                            aria-label={`Edit ${act.name}`}
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteActivity(act.id)}
+                            className="rounded-lg p-1.5 text-rose-300/70 transition hover:bg-rose-500/15 hover:text-rose-300"
+                            title="Delete activity"
+                            aria-label={`Delete ${act.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

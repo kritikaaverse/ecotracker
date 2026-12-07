@@ -6,6 +6,8 @@ import { useEcoTracker } from "@/context/EcoTrackerContext";
 import { Header } from "@/components/layout/Header";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { AddActivityModal } from "@/components/modals/AddActivityModal";
+import { CalculationDetailModal } from "@/components/modals/CalculationDetailModal";
+import { GuidedDemoOverlay } from "@/components/modals/GuidedDemoOverlay";
 import { cn } from "@/components/ui/Primitives";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -30,6 +32,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <AddActivityModal />
+      <CalculationDetailModal />
+      <GuidedDemoOverlay />
 
       {/* Live Toast Feedback */}
       {toast && (
