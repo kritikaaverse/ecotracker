@@ -80,11 +80,12 @@ export interface ActivityRecord {
 
 export interface MonthlyEmissionPoint {
   month: string;
-  scope1: number; // tCO2e
-  scope2: number; // tCO2e
-  scope3: number; // tCO2e
-  total: number; // tCO2e
-  previousYearTotal: number; // tCO2e
+  scope1: number;
+  scope2: number;
+  scope3: number;
+  total: number;
+  previousYearTotal: number;
+  comparisonAvailable: boolean;
 }
 
 export interface ScopeKpiSummary {
@@ -96,6 +97,10 @@ export interface ScopeKpiSummary {
   previousScope1Tco2e: number;
   previousScope2Tco2e: number;
   previousScope3Tco2e: number;
+  hasComparison: boolean;
+  scope1ComparisonAvailable: boolean;
+  scope2ComparisonAvailable: boolean;
+  scope3ComparisonAvailable: boolean;
   totalDeltaPct: number;
   scope1DeltaPct: number;
   scope2DeltaPct: number;
@@ -103,6 +108,7 @@ export interface ScopeKpiSummary {
   intensityPerCr: number;
   intensityPerTonne: number;
 }
+
 
 export interface CategoryBreakdownItem {
   category: ActivityCategory;
@@ -127,6 +133,7 @@ export interface HotspotSummary {
   totalQuantity: number;
   unit: ActivityUnit;
   deltaPct: number;
+  comparisonAvailable: boolean;
   driverNote: string;
   severity: "high" | "elevated" | "moderate";
 }

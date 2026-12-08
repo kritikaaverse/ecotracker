@@ -91,23 +91,29 @@ export function HotspotsGrid() {
                         tCO2e
                       </span>
                     </div>
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
-                        isDown
-                          ? "bg-emerald-500/12 text-emerald-300"
-                          : "bg-rose-500/12 text-rose-300"
-                      )}
-                    >
-                      {isDown ? (
-                        <ArrowDownRight className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpRight className="h-3 w-3" />
-                      )}
-                      {spot.deltaPct > 0
-                        ? `+${spot.deltaPct}%`
-                        : `${spot.deltaPct}%`}
-                    </span>
+                    {spot.comparisonAvailable ? (
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
+                          isDown
+                            ? "bg-emerald-500/12 text-emerald-300"
+                            : "bg-rose-500/12 text-rose-300"
+                        )}
+                      >
+                        {isDown ? (
+                          <ArrowDownRight className="h-3 w-3" />
+                        ) : (
+                          <ArrowUpRight className="h-3 w-3" />
+                        )}
+                        {spot.deltaPct > 0
+                          ? `+${spot.deltaPct}%`
+                          : `${spot.deltaPct}%`}
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-emerald-100/50">
+                        No comparison
+                      </span>
+                    )}
                   </div>
 
                   <p className="mt-2 font-mono text-[11px] tabular-nums text-emerald-200/75">

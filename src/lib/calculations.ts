@@ -132,20 +132,19 @@ export function computeKpiSummary(
   const scope2Tco2e = Number(sumScope(currentActivities, "Scope 2").toFixed(2));
   const scope3Tco2e = Number(sumScope(currentActivities, "Scope 3").toFixed(2));
 
-  const hasPrev = previousActivities.length > 0;
-  const previousTotalTco2e = hasPrev
+  const hasComparison = previousActivities.length > 0;
+  const previousTotalTco2e = hasComparison
     ? Number(sumScope(previousActivities).toFixed(2))
-    : Number((totalTco2e * 1.055).toFixed(2));
-  const previousScope1Tco2e = hasPrev
+    : 0;
+  const previousScope1Tco2e = hasComparison
     ? Number(sumScope(previousActivities, "Scope 1").toFixed(2))
-    : Number((scope1Tco2e * 1.06).toFixed(2));
-  const previousScope2Tco2e = hasPrev
+    : 0;
+  const previousScope2Tco2e = hasComparison
     ? Number(sumScope(previousActivities, "Scope 2").toFixed(2))
-    : Number((scope2Tco2e * 1.05).toFixed(2));
-  const previousScope3Tco2e = hasPrev
+    : 0;
+  const previousScope3Tco2e = hasComparison
     ? Number(sumScope(previousActivities, "Scope 3").toFixed(2))
-    : Number((scope3Tco2e * 1.055).toFixed(2));
-
+    : 0;
   const periodRevenue = (org.annualRevenueCr / 12) * period.monthsCount;
   const periodProduction = org.productionTonnesPerMonth * period.monthsCount;
 
@@ -158,6 +157,10 @@ export function computeKpiSummary(
     previousScope1Tco2e,
     previousScope2Tco2e,
     previousScope3Tco2e,
+    hasComparison,
+    scope1ComparisonAvailable: previousActivities.some((item) => item.scope === "Scope 1"),
+    scope2ComparisonAvailable: previousActivities.some((item) => item.scope === "Scope 2"),
+    scope3ComparisonAvailable: previousActivities.some((item) => item.scope === "Scope 3"),
     totalDeltaPct: pctDelta(totalTco2e, previousTotalTco2e),
     scope1DeltaPct: pctDelta(scope1Tco2e, previousScope1Tco2e),
     scope2DeltaPct: pctDelta(scope2Tco2e, previousScope2Tco2e),
@@ -197,7 +200,7 @@ export function computeMonthlySeries(
     const prevTotal =
       prevMonth.length > 0
         ? prevMonth.reduce((acc, a) => acc + a.co2eKg, 0) / 1000
-        : total * 1.06;
+        : 0;
 
     return {
       month,
@@ -206,6 +209,7 @@ export function computeMonthlySeries(
       scope3: Number(s3.toFixed(1)),
       total: Number(total.toFixed(1)),
       previousYearTotal: Number(prevTotal.toFixed(1)),
+      comparisonAvailable: prevMonth.length > 0,
     };
   });
 }
@@ -302,12 +306,12 @@ export function computeHotspots(
     const qty = cur.reduce((acc, a) => acc + a.quantity, 0);
     const sharePct =
       totalKg > 0 ? Number(((curKg / totalKg) * 100).toFixed(1)) : 0;
-    const deltaPct =
-      prevKg > 0 ? pctDelta(curKg, prevKg) : curKg > 0 ? -4.2 : 0;
+    const comparisonAvailable = prev.length > 0;
+    const deltaPct = comparisonAvailable ? pctDelta(curKg, prevKg) : 0;
 
     let severity: HotspotSummary["severity"] = "moderate";
-    if (sharePct >= 30 || deltaPct > 5) severity = "high";
-    else if (sharePct >= 10 || deltaPct > 0) severity = "elevated";
+    if (sharePct >= 30 || (comparisonAvailable && deltaPct > 5)) severity = "high";
+    else if (sharePct >= 10 || (comparisonAvailable && deltaPct > 0)) severity = "elevated";
 
     return {
       key: def.key,
@@ -318,6 +322,7 @@ export function computeHotspots(
       totalQuantity: Number(qty.toFixed(1)),
       unit: def.unit,
       deltaPct,
+      comparisonAvailable,
       driverNote: def.driverNote,
       severity,
     };
@@ -403,7 +408,7 @@ export function computeDeterministicInsights(
   }
 
   const prevTotalKg = previousActivities.reduce((a, b) => a + b.co2eKg, 0);
-  if (prevTotalKg > 0 || kpi.totalDeltaPct !== 0) {
+  if (kpi.hasComparison && prevTotalKg > 0) {
     const improved = kpi.totalDeltaPct < 0;
     insights.push({
       id: "insight-pop-trajectory",

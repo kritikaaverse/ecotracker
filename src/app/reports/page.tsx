@@ -122,12 +122,12 @@ export default function ReportsPage() {
         scope1Tco2e: kpi.scope1Tco2e,
         scope2Tco2e: kpi.scope2Tco2e,
         scope3Tco2e: kpi.scope3Tco2e,
-        periodOverPeriodDeltaPct: kpi.totalDeltaPct,
+        periodOverPeriodDeltaPct: kpi.hasComparison ? kpi.totalDeltaPct : null,
         intensityPerTonne: kpi.intensityPerTonne,
         intensityPerCr: kpi.intensityPerCr,
       },
       topCategories: categoryBreakdown,
-      monthlyComparison: monthlySeries,
+      monthlyComparison: monthlySeries.map((month) => ({ ...month, previousYearTotal: month.comparisonAvailable ? month.previousYearTotal : null })),
       majorHotspots: hotspots,
       recommendedReductionPriorities: recommendedPriorities,
       methodologyAndAssumptions: {
@@ -244,7 +244,7 @@ export default function ReportsPage() {
               {formatNumberIN(kpi.totalTco2e, 2)} tCO2e
             </strong>{" "}
             across {periodActivities.length} logged activity entries (
-            {kpi.totalDeltaPct > 0 ? `+${kpi.totalDeltaPct}%` : `${kpi.totalDeltaPct}%`}{" "}
+            {kpi.hasComparison ? (kpi.totalDeltaPct > 0 ? `+${kpi.totalDeltaPct}%` : `${kpi.totalDeltaPct}%`) : "comparison unavailable"}{" "}
             {currentPeriod.comparisonLabel}). Scope 2 purchased electricity accounts
             for{" "}
             {kpi.totalTco2e > 0
@@ -276,7 +276,7 @@ export default function ReportsPage() {
                 {formatNumberIN(kpi.totalTco2e, 2)} tCO2e
               </p>
               <p className="text-[11px] text-emerald-300 print:text-slate-600">
-                {kpi.totalDeltaPct > 0 ? `+${kpi.totalDeltaPct}%` : `${kpi.totalDeltaPct}%`} PoP
+                {kpi.hasComparison ? (kpi.totalDeltaPct > 0 ? `+${kpi.totalDeltaPct}%` : `${kpi.totalDeltaPct}%`) : "Comparison unavailable"}
               </p>
             </div>
             <div className="rounded-xl border border-emerald-500/15 bg-[#08120e] p-3.5 print:border-slate-300 print:bg-white">
@@ -366,7 +366,7 @@ export default function ReportsPage() {
                       {formatNumberIN(h.tco2e, 1)} t
                     </span>
                     <span className="block text-[10px] text-emerald-100/55 print:text-slate-600">
-                      {h.deltaPct > 0 ? `+${h.deltaPct}%` : `${h.deltaPct}%`} PoP
+                      {h.comparisonAvailable ? (h.deltaPct > 0 ? `+${h.deltaPct}%` : `${h.deltaPct}%`) : "No comparison available"}
                     </span>
                   </div>
                 </div>
@@ -411,7 +411,7 @@ export default function ReportsPage() {
                       {m.total}
                     </td>
                     <td className="px-4 py-2 text-right font-mono tabular-nums text-emerald-100/60 print:text-slate-600">
-                      {m.previousYearTotal}
+                      {m.comparisonAvailable ? m.previousYearTotal : "N/A"}
                     </td>
                   </tr>
                 ))}

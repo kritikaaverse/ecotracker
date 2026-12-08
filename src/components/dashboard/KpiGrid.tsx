@@ -40,6 +40,7 @@ export function KpiGrid() {
       value: formatEmission(kpi.totalTco2e),
       unit: unitLabel,
       delta: kpi.totalDeltaPct,
+      comparisonAvailable: kpi.hasComparison,
       sublabel: `${currentPeriod.comparisonLabel} · ${kpi.intensityPerTonne} tCO2e/t output`,
       icon: Gauge,
       accentClass: "text-emerald-300 bg-emerald-500/15 border-emerald-500/30",
@@ -51,6 +52,7 @@ export function KpiGrid() {
       value: formatEmission(kpi.scope1Tco2e),
       unit: unitLabel,
       delta: kpi.scope1DeltaPct,
+      comparisonAvailable: kpi.scope1ComparisonAvailable,
       sublabel: `${shareOfTotal(kpi.scope1Tco2e)}% of total · DG diesel & furnace PNG`,
       icon: Flame,
       accentClass: "text-amber-300 bg-amber-500/15 border-amber-500/30",
@@ -62,6 +64,7 @@ export function KpiGrid() {
       value: formatEmission(kpi.scope2Tco2e),
       unit: unitLabel,
       delta: kpi.scope2DeltaPct,
+      comparisonAvailable: kpi.scope2ComparisonAvailable,
       sublabel: `${shareOfTotal(kpi.scope2Tco2e)}% of total · Grid electricity kWh`,
       icon: Zap,
       accentClass: "text-emerald-300 bg-emerald-500/15 border-emerald-500/30",
@@ -73,6 +76,7 @@ export function KpiGrid() {
       value: formatEmission(kpi.scope3Tco2e),
       unit: unitLabel,
       delta: kpi.scope3DeltaPct,
+      comparisonAvailable: kpi.scope3ComparisonAvailable,
       sublabel: `${shareOfTotal(kpi.scope3Tco2e)}% of total · Freight, travel & waste`,
       icon: Globe2,
       accentClass: "text-teal-300 bg-teal-500/15 border-teal-500/30",
@@ -115,21 +119,27 @@ export function KpiGrid() {
             </div>
 
             <div className="mt-3 flex items-center justify-between gap-2">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
-                  isReduction
-                    ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                    : "border-rose-500/30 bg-rose-500/12 text-rose-300"
-                )}
-              >
-                {isReduction ? (
-                  <ArrowDownRight className="h-3 w-3" />
-                ) : (
-                  <ArrowUpRight className="h-3 w-3" />
-                )}
-                {card.delta > 0 ? `+${card.delta}%` : `${card.delta}%`}
-              </span>
+              {card.comparisonAvailable ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
+                    isReduction
+                      ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+                      : "border-rose-500/30 bg-rose-500/12 text-rose-300"
+                  )}
+                >
+                  {isReduction ? (
+                    <ArrowDownRight className="h-3 w-3" />
+                  ) : (
+                    <ArrowUpRight className="h-3 w-3" />
+                  )}
+                  {card.delta > 0 ? `+${card.delta}%` : `${card.delta}%`}
+                </span>
+              ) : (
+                <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-emerald-100/50">
+                  Comparison unavailable
+                </span>
+              )}
               <span className="truncate text-[11px] text-emerald-100/55">
                 {card.sublabel}
               </span>

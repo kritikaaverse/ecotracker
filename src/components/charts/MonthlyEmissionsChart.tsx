@@ -27,6 +27,7 @@ interface CustomTooltipPayloadItem {
     month: string;
     total: number;
     previousYearTotal: number;
+    comparisonAvailable: boolean;
   };
 }
 
@@ -71,7 +72,7 @@ function EmissionsTooltip({
           </div>
         ))}
       </div>
-      {row && (
+      {row?.comparisonAvailable && (
         <div className="mt-2 border-t border-emerald-500/15 pt-1.5 text-[10px] text-emerald-100/55">
           Prior comparison: <span className="font-mono tabular-nums">{row.previousYearTotal} tCO2e</span>
         </div>
