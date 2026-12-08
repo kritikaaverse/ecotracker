@@ -3,16 +3,19 @@
 import React, { useMemo, useState } from "react";
 import { AlertCircle, Calculator, CheckCircle2, Loader2, X } from "lucide-react";
 import { CATEGORY_CONFIGS, SCOPE_CATEGORIES } from "@/data/demoData";
-import { useEcoTracker } from "@/context/EcoTrackerContext";
+import {
+  useEcoTracker,
+  type ActivityMutationPayload,
+} from "@/context/EcoTrackerContext";
 import {
   calculateIllustrativeCo2eKg,
   formatFactorUnit,
-  getMonthKeyFromDate,
 } from "@/lib/calculations";
-import {
+import type {
   ActivityCategory,
   ActivityRecord,
   ActivityUnit,
+  EmissionFactorRecord,
   EmissionScope,
   FactorTier,
   Organization,
@@ -24,12 +27,14 @@ interface FormErrors {
   date?: string;
   customFactor?: string;
   factorSource?: string;
+  submit?: string;
 }
 
 function AddActivityForm({
   editingActivity,
   preselectedCategory,
   currentOrganization,
+  emissionFactors,
   onClose,
   onAdd,
   onUpdate,
@@ -37,9 +42,13 @@ function AddActivityForm({
   editingActivity: ActivityRecord | null;
   preselectedCategory: ActivityCategory | null;
   currentOrganization: Organization;
+  emissionFactors: EmissionFactorRecord[];
   onClose: () => void;
-  onAdd: (record: Omit<ActivityRecord, "id" | "audit">) => void;
-  onUpdate: (id: string, patch: Partial<ActivityRecord>) => void;
+  onAdd: (record: ActivityMutationPayload) => Promise<void>;
+  onUpdate: (
+    id: string,
+    patch: Partial<ActivityMutationPayload>
+  ) => Promise<void>;
 }) {
   const initialConfig =
     CATEGORY_CONFIGS.find(
@@ -47,7 +56,7 @@ function AddActivityForm({
     ) ?? CATEGORY_CONFIGS[0];
 
   const [name, setName] = useState(editingActivity?.name ?? "");
-  const [facility] = useState(
+  const [facility, setFacility] = useState(
     editingActivity?.facility ?? currentOrganization.plantLocation
   );
   const [scope, setScope] = useState<EmissionScope>(
@@ -67,6 +76,9 @@ function AddActivityForm({
   const [factorTier, setFactorTier] = useState<FactorTier>(
     editingActivity?.factorTier ?? "illustrative"
   );
+  const [selectedFactorId, setSelectedFactorId] = useState<string>(
+    editingActivity?.emissionFactorId ?? ""
+  );
   const [customFactorVal, setCustomFactorVal] = useState(
     editingActivity && editingActivity.factorTier !== "illustrative"
       ? String(editingActivity.emissionFactorValue)
@@ -79,6 +91,9 @@ function AddActivityForm({
   );
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [idempotencyKey] = useState(
+    () => `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
 
   const availableCategories = useMemo(() => SCOPE_CATEGORIES[scope], [scope]);
 
@@ -89,22 +104,35 @@ function AddActivityForm({
     [category]
   );
 
+  const matchingCatalogFactors = useMemo(
+    () =>
+      emissionFactors.filter(
+        (f) => f.category === category && f.unit === unit && f.isActive
+      ),
+    [category, emissionFactors, unit]
+  );
+
   const handleScopeChange = (nextScope: EmissionScope) => {
     setScope(nextScope);
     const cats = SCOPE_CATEGORIES[nextScope];
     const nextCat = cats[0];
     setCategory(nextCat);
+    setSelectedFactorId("");
     const cfg = CATEGORY_CONFIGS.find((c) => c.category === nextCat);
     if (cfg) setUnit(cfg.defaultUnit);
   };
 
   const handleCategoryChange = (nextCat: ActivityCategory) => {
     setCategory(nextCat);
+    setSelectedFactorId("");
     const cfg = CATEGORY_CONFIGS.find((c) => c.category === nextCat);
-    if (cfg) {
-      setUnit(cfg.defaultUnit);
-    }
+    if (cfg) setUnit(cfg.defaultUnit);
   };
+
+  const selectedCatalogFactor = useMemo(
+    () => matchingCatalogFactors.find((f) => f.id === selectedFactorId) ?? null,
+    [matchingCatalogFactors, selectedFactorId]
+  );
 
   const parsedQty = Number(quantity);
   const illustrativeCalc = useMemo(
@@ -118,8 +146,9 @@ function AddActivityForm({
   );
 
   const parsedCustomFactor = Number(customFactorVal);
-  const activeFactorValue =
-    factorTier === "illustrative"
+  const activeFactorValue = selectedCatalogFactor
+    ? selectedCatalogFactor.factorValue
+    : factorTier === "illustrative"
       ? illustrativeCalc.multiplier
       : Number.isFinite(parsedCustomFactor) && parsedCustomFactor > 0
         ? parsedCustomFactor
@@ -142,10 +171,14 @@ function AddActivityForm({
     }
     if (!date) {
       nextErrors.date = "Select an activity date.";
-    } else if (date < "2025-04-01" || date > "2027-03-31") {
-      nextErrors.date = "Date must fall within FY 2025–26 or FY 2026–27.";
+    } else if (date < "2020-01-01" || date > "2030-12-31") {
+      nextErrors.date = "Date must fall between 2020-01-01 and 2030-12-31.";
     }
-    if (factorTier !== "illustrative") {
+
+    if (
+      factorTier !== "illustrative" &&
+      !selectedCatalogFactor
+    ) {
       if (
         !customFactorVal.trim() ||
         Number.isNaN(parsedCustomFactor) ||
@@ -162,55 +195,54 @@ function AddActivityForm({
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!validate()) return;
 
     setIsSubmitting(true);
-    window.setTimeout(() => {
-      const factorUnit = formatFactorUnit(unit);
-      const sourceLabel =
-        factorTier === "officially_sourced"
-          ? "Officially Sourced (User-Cited)"
-          : factorTier === "custom"
-            ? "User-Provided Custom Factor"
-            : "Illustrative Demo Multiplier";
-
-      const factorSource =
-        factorTier === "illustrative"
-          ? `EcoTracker Illustrative ${category} Demo Reference (Non-Certified)`
-          : customFactorSource.trim();
-
-      const payload: Omit<ActivityRecord, "id" | "audit"> = {
-        organizationId: currentOrganization.id,
+    setErrors({});
+    try {
+      const payload: ActivityMutationPayload = {
         name: name.trim(),
         facility: facility.trim() || currentOrganization.plantLocation,
         category,
-        scope,
-        quantity: Number(parsedQty.toFixed(2)),
         unit,
-        co2eKg: effectiveCo2eKg,
+        quantity: Number(parsedQty.toFixed(4)),
         date,
-        monthKey: getMonthKeyFromDate(date),
-        notes: notes.trim() || undefined,
-        isCustomMultiplier: factorTier !== "illustrative",
-        sourceLabel,
-        factorTier,
-        emissionFactorValue: Number(activeFactorValue.toFixed(4)),
-        factorUnit,
-        factorSource,
-        factorYear: "FY 2026–27",
+        notes: notes.trim() || null,
+        factorTier: selectedCatalogFactor
+          ? selectedCatalogFactor.tier
+          : factorTier,
+        emissionFactorId: selectedCatalogFactor?.id ?? null,
+        customFactorValue:
+          !selectedCatalogFactor && factorTier !== "illustrative"
+            ? Number(parsedCustomFactor.toFixed(6))
+            : null,
+        factorSource:
+          !selectedCatalogFactor && factorTier !== "illustrative"
+            ? customFactorSource.trim()
+            : selectedCatalogFactor?.source ?? null,
         geographicApplicability: currentOrganization.plantLocation,
+        ...(editingActivity ? {} : { idempotencyKey }),
       };
 
       if (editingActivity) {
-        onUpdate(editingActivity.id, payload);
+        await onUpdate(editingActivity.id, payload);
       } else {
-        onAdd(payload);
+        await onAdd(payload);
       }
-      setIsSubmitting(false);
       onClose();
-    }, 220);
+    } catch (err) {
+      setErrors({
+        submit:
+          err instanceof Error
+            ? err.message
+            : "Failed to save activity record.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -230,8 +262,7 @@ function AddActivityForm({
               {editingActivity ? "Edit Activity Record" : "Log Emission Activity"}
             </h2>
             <p className="text-xs text-emerald-100/60">
-              {currentOrganization.name} &middot;{" "}
-              {currentOrganization.plantLocation}
+              {currentOrganization.name} &middot; Server-verified calculation
             </p>
           </div>
           <button
@@ -244,28 +275,56 @@ function AddActivityForm({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-          <div>
-            <label
-              htmlFor="act-name"
-              className="mb-1.5 block text-xs font-medium text-emerald-100/85"
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-6" noValidate>
+          {errors.submit && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
             >
-              Activity Name <span className="text-emerald-400">*</span>
-            </label>
-            <input
-              id="act-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., CNC Bay 2 Grid Electricity Meter"
-              className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3.5 py-2.5 text-sm text-emerald-50 placeholder:text-emerald-100/30 focus:border-emerald-400 focus:outline-none"
-            />
-            {errors.name && (
-              <p className="mt-1 flex items-center gap-1 text-xs text-rose-400">
-                <AlertCircle className="h-3.5 w-3.5" />
-                {errors.name}
-              </p>
-            )}
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <span>{errors.submit}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="act-name"
+                className="mb-1.5 block text-xs font-medium text-emerald-100/85"
+              >
+                Activity Name <span className="text-emerald-400">*</span>
+              </label>
+              <input
+                id="act-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g., CNC Bay 2 Grid Electricity Meter"
+                className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3.5 py-2.5 text-sm text-emerald-50 placeholder:text-emerald-100/30 focus:border-emerald-400 focus:outline-none"
+              />
+              {errors.name && (
+                <p className="mt-1 flex items-center gap-1 text-xs text-rose-400">
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  {errors.name}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="act-facility"
+                className="mb-1.5 block text-xs font-medium text-emerald-100/85"
+              >
+                Facility / Unit
+              </label>
+              <input
+                id="act-facility"
+                type="text"
+                value={facility}
+                onChange={(e) => setFacility(e.target.value)}
+                className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3.5 py-2.5 text-sm text-emerald-50 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -347,7 +406,10 @@ function AddActivityForm({
               <select
                 id="act-unit"
                 value={unit}
-                onChange={(e) => setUnit(e.target.value as ActivityUnit)}
+                onChange={(e) => {
+                  setUnit(e.target.value as ActivityUnit);
+                  setSelectedFactorId("");
+                }}
                 className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3.5 py-2.5 text-sm text-emerald-50 focus:border-emerald-400 focus:outline-none"
               >
                 {categoryConfig.allowedUnits.map((u) => (
@@ -369,8 +431,8 @@ function AddActivityForm({
                 id="act-date"
                 type="date"
                 value={date}
-                min="2025-04-01"
-                max="2027-03-31"
+                min="2020-01-01"
+                max="2030-12-31"
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3.5 py-2.5 text-sm tabular-nums text-emerald-50 focus:border-emerald-400 focus:outline-none"
               />
@@ -382,82 +444,123 @@ function AddActivityForm({
 
           {/* Factor Provenance & Calculation */}
           <div className="space-y-3 rounded-xl border border-emerald-500/20 bg-[#07110d] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Calculator className="h-4 w-4 text-emerald-400" />
-                <span className="text-xs font-medium text-emerald-100">
-                  Emission Factor Source Tier
-                </span>
-              </div>
+            <div className="flex items-center gap-2">
+              <Calculator className="h-4 w-4 text-emerald-400" />
+              <span className="text-xs font-medium text-emerald-100">
+                Emission Factor Source Tier
+              </span>
             </div>
 
-            <select
-              aria-label="Factor provenance tier"
-              value={factorTier}
-              onChange={(e) => setFactorTier(e.target.value as FactorTier)}
-              className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
-            >
-              <option value="illustrative">
-                B. Illustrative Demo Multiplier (Non-Certified)
-              </option>
-              <option value="custom">
-                C. User-Provided Custom Factor
-              </option>
-              <option value="officially_sourced">
-                A. Officially Sourced Reference Factor (User-Cited)
-              </option>
-            </select>
-
-            {factorTier !== "illustrative" && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] text-emerald-100/75">
-                    Factor ({formatFactorUnit(unit)}) *
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={customFactorVal}
-                    onChange={(e) => setCustomFactorVal(e.target.value)}
-                    placeholder="e.g., 0.716"
-                    className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3 py-2 text-xs tabular-nums text-emerald-50 focus:border-emerald-400 focus:outline-none"
-                  />
-                  {errors.customFactor && (
-                    <p className="mt-1 text-[11px] text-rose-400">
-                      {errors.customFactor}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-emerald-100/75">
-                    Source Citation / Reference *
-                  </label>
-                  <input
-                    type="text"
-                    value={customFactorSource}
-                    onChange={(e) => setCustomFactorSource(e.target.value)}
-                    placeholder={
-                      factorTier === "officially_sourced"
-                        ? "e.g., CEA Grid Baseline v20"
-                        : "e.g., Supplier EPD / Lab test"
-                    }
-                    className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
-                  />
-                  {errors.factorSource && (
-                    <p className="mt-1 text-[11px] text-rose-400">
-                      {errors.factorSource}
-                    </p>
-                  )}
-                </div>
+            {matchingCatalogFactors.length > 0 && (
+              <div>
+                <label
+                  htmlFor="act-catalog-factor"
+                  className="mb-1 block text-[11px] text-emerald-100/75"
+                >
+                  Select Catalog Factor (optional)
+                </label>
+                <select
+                  id="act-catalog-factor"
+                  value={selectedFactorId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedFactorId(id);
+                    const match = matchingCatalogFactors.find(
+                      (f) => f.id === id
+                    );
+                    if (match) setFactorTier(match.tier);
+                  }}
+                  className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="">
+                    Use tier default or enter custom citation below
+                  </option>
+                  {matchingCatalogFactors.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} — {f.factorValue} {f.factorUnit} (v{f.version},{" "}
+                      {f.tier})
+                    </option>
+                  ))}
+                </select>
               </div>
+            )}
+
+            {!selectedCatalogFactor && (
+              <>
+                <select
+                  aria-label="Factor provenance tier"
+                  value={factorTier}
+                  onChange={(e) => setFactorTier(e.target.value as FactorTier)}
+                  className="w-full rounded-xl border border-emerald-500/20 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="illustrative">
+                    B. Illustrative Demo Multiplier (Non-Certified)
+                  </option>
+                  <option value="org_defined">
+                    D. Organization-Defined Factor
+                  </option>
+                  <option value="custom">
+                    C. User-Provided Custom Factor
+                  </option>
+                  <option value="officially_sourced">
+                    A. Officially Sourced Reference Factor (User-Cited)
+                  </option>
+                </select>
+
+                {factorTier !== "illustrative" && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] text-emerald-100/75">
+                        Factor ({formatFactorUnit(unit)}) *
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={customFactorVal}
+                        onChange={(e) => setCustomFactorVal(e.target.value)}
+                        placeholder="e.g., 0.716"
+                        className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3 py-2 text-xs tabular-nums text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                      />
+                      {errors.customFactor && (
+                        <p className="mt-1 text-[11px] text-rose-400">
+                          {errors.customFactor}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] text-emerald-100/75">
+                        Source Citation / Reference *
+                      </label>
+                      <input
+                        type="text"
+                        value={customFactorSource}
+                        onChange={(e) => setCustomFactorSource(e.target.value)}
+                        placeholder={
+                          factorTier === "officially_sourced"
+                            ? "e.g., CEA Grid Baseline v20"
+                            : "e.g., Supplier EPD / Lab test"
+                        }
+                        className="w-full rounded-xl border border-emerald-500/25 bg-[#060c09] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                      />
+                      {errors.factorSource && (
+                        <p className="mt-1 text-[11px] text-rose-400">
+                          {errors.factorSource}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <div className="flex items-baseline justify-between gap-4 border-t border-emerald-500/10 pt-2.5">
               <p className="text-[11px] text-emerald-100/55">
-                {factorTier === "illustrative"
-                  ? illustrativeCalc.note
-                  : `Formula: ${parsedQty > 0 ? parsedQty : 0} ${unit} × ${activeFactorValue} ${formatFactorUnit(unit)}`}
+                {selectedCatalogFactor
+                  ? `Catalog: ${selectedCatalogFactor.source} (v${selectedCatalogFactor.version})`
+                  : factorTier === "illustrative"
+                    ? illustrativeCalc.note
+                    : `Preview: ${parsedQty > 0 ? parsedQty : 0} ${unit} × ${activeFactorValue} ${formatFactorUnit(unit)}`}
               </p>
               <div className="shrink-0 text-right">
                 <p className="font-mono text-lg font-semibold tabular-nums text-emerald-300">
@@ -529,6 +632,7 @@ export function AddActivityModal() {
     editingActivity,
     preselectedCategory,
     currentOrganization,
+    emissionFactors,
     addActivity,
     updateActivity,
   } = useEcoTracker();
@@ -543,6 +647,7 @@ export function AddActivityModal() {
       editingActivity={editingActivity}
       preselectedCategory={preselectedCategory}
       currentOrganization={currentOrganization}
+      emissionFactors={emissionFactors}
       onClose={closeActivityModal}
       onAdd={addActivity}
       onUpdate={updateActivity}

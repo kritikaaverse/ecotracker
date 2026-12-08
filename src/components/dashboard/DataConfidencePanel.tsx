@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   FileCheck2,
   Info,
+  Building,
 } from "lucide-react";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
 
@@ -16,7 +17,11 @@ export function DataConfidencePanel() {
 
   const officialCoverage =
     total > 0
-      ? Math.round((dataQuality.officiallySourcedCount / total) * 100)
+      ? Math.round(
+          ((dataQuality.officiallySourcedCount + dataQuality.orgDefinedCount) /
+            total) *
+            100
+        )
       : 0;
 
   const highIssues = dataQuality.issues.filter(
@@ -32,16 +37,16 @@ export function DataConfidencePanel() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-emerald-400" />
             <h2 className="text-base font-semibold text-emerald-50">
-              Data Confidence & Quality
+              Data Confidence &amp; Quality
             </h2>
           </div>
           <p className="mt-1 text-xs text-emerald-100/50">
-            Emission-factor coverage and activity-data checks
+            Emission-factor coverage, verification state, and anomaly detection
           </p>
         </div>
 
         <span className="w-fit rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300">
-          {total} activity records
+          {total} activity records &middot; {dataQuality.verifiedCount} verified
         </span>
       </div>
 
@@ -57,7 +62,7 @@ export function DataConfidencePanel() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-emerald-500/15 bg-emerald-500/[0.06] p-4">
               <FileCheck2 className="mb-3 h-5 w-5 text-emerald-400" />
               <p className="text-2xl font-semibold tabular-nums text-emerald-50">
@@ -65,6 +70,16 @@ export function DataConfidencePanel() {
               </p>
               <p className="mt-1 text-xs text-emerald-100/55">
                 Officially sourced
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-indigo-400/15 bg-indigo-400/[0.05] p-4">
+              <Building className="mb-3 h-5 w-5 text-indigo-300" />
+              <p className="text-2xl font-semibold tabular-nums text-emerald-50">
+                {dataQuality.orgDefinedCount}
+              </p>
+              <p className="mt-1 text-xs text-emerald-100/55">
+                Organization-defined
               </p>
             </div>
 
@@ -92,7 +107,7 @@ export function DataConfidencePanel() {
           <div className="mt-5">
             <div className="mb-2 flex items-center justify-between gap-3">
               <span className="text-sm text-emerald-50">
-                Official factor coverage
+                Official / org-defined factor coverage
               </span>
               <span className="text-sm font-semibold tabular-nums text-emerald-300">
                 {officialCoverage}%
@@ -114,8 +129,8 @@ export function DataConfidencePanel() {
             </div>
 
             <p className="mt-2 text-[11px] leading-relaxed text-emerald-100/40">
-              Calculated as officially sourced records divided by all activity
-              records in the selected reporting period.
+              Calculated as officially sourced and organization-defined records
+              divided by all activity records in the selected reporting period.
             </p>
           </div>
 
@@ -131,7 +146,7 @@ export function DataConfidencePanel() {
                   Data-quality flags
                 </p>
                 <p className="text-xs text-emerald-100/45">
-                  {highIssues} high-severity · {issueCount} total flags
+                  {highIssues} high-severity &middot; {issueCount} total flags
                 </p>
               </div>
             </div>

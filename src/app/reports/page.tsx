@@ -54,6 +54,7 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
 
 export default function ReportsPage() {
   const {
+    isDemoMode,
     currentOrganization,
     currentPeriod,
     kpi,
@@ -90,7 +91,39 @@ export default function ReportsPage() {
     });
   }, [hotspots, orgInitiatives]);
 
-  const handleDownloadCsv = () => {
+  const handleDownloadCsv = async () => {
+    if (!isDemoMode) {
+      try {
+        const res = await fetch(
+          `/api/reports?periodId=${encodeURIComponent(currentPeriod.id)}&format=csv`,
+          { credentials: "same-origin" }
+        );
+        if (!res.ok) {
+          throw new Error(`Export failed with status ${res.status}`);
+        }
+        const csv = await res.text();
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `ecotracker-inventory-${currentOrganization.slug ?? currentOrganization.id}-${currentPeriod.id}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+        showToast(
+          "CSV inventory exported (server-verified)",
+          `${periodActivities.length} records for ${currentOrganization.name}.`
+        );
+        return;
+      } catch (err) {
+        showToast(
+          "CSV export failed",
+          err instanceof Error ? err.message : "Unable to export CSV.",
+          "warning"
+        );
+        return;
+      }
+    }
+
     const csv = buildActivitiesCsv(periodActivities);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -105,7 +138,42 @@ export default function ReportsPage() {
     );
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadJson = async () => {
+    if (!isDemoMode) {
+      try {
+        const res = await fetch(
+          `/api/reports?periodId=${encodeURIComponent(currentPeriod.id)}&format=json`,
+          { credentials: "same-origin" }
+        );
+        if (!res.ok) {
+          throw new Error(`Export failed with status ${res.status}`);
+        }
+        const envelope = (await res.json()) as { data?: unknown };
+        const payload = envelope.data ?? envelope;
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: "application/json",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `ecotracker-executive-report-${currentOrganization.slug ?? currentOrganization.id}-${currentPeriod.id}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        showToast(
+          "Executive JSON exported (server-verified)",
+          `${currentOrganization.name} (${currentPeriod.shortLabel})`
+        );
+        return;
+      } catch (err) {
+        showToast(
+          "JSON export failed",
+          err instanceof Error ? err.message : "Unable to export JSON.",
+          "warning"
+        );
+        return;
+      }
+    }
+
     const payload = {
       disclaimer:
         "Illustrative Demo Report — Not certified for statutory regulatory compliance or filing without externally verified emission factors.",
@@ -133,6 +201,7 @@ export default function ReportsPage() {
       methodologyAndAssumptions: {
         factorClassificationCounts: {
           officiallySourced: dataQuality.officiallySourcedCount,
+          orgDefined: dataQuality.orgDefinedCount,
           illustrativeDemo: dataQuality.illustrativeCount,
           userCustom: dataQuality.customFactorCount,
         },
@@ -179,7 +248,7 @@ export default function ReportsPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={handleDownloadCsv}
+            onClick={() => void handleDownloadCsv()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-[#0a1510] px-3.5 py-2 text-xs font-medium text-emerald-100 transition hover:border-emerald-400/50 hover:text-white"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
@@ -187,7 +256,7 @@ export default function ReportsPage() {
           </button>
           <button
             type="button"
-            onClick={handleDownloadJson}
+            onClick={() => void handleDownloadJson()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-[#0a1510] px-3.5 py-2 text-xs font-medium text-emerald-100 transition hover:border-emerald-400/50 hover:text-white"
           >
             <FileJson className="h-3.5 w-3.5 text-teal-300" />
@@ -462,8 +531,16 @@ export default function ReportsPage() {
             <li>
               <strong>Factor Provenance Breakdown ({periodActivities.length} records):</strong>{" "}
               {dataQuality.officiallySourcedCount} Officially Sourced (Tier A) &middot;{" "}
+              {dataQuality.orgDefinedCount} Org-Defined (Tier D) &middot;{" "}
               {dataQuality.illustrativeCount} Illustrative Demo Multipliers (Tier B) &middot;{" "}
               {dataQuality.customFactorCount} User-Provided Custom Factors (Tier C).
+            </li>
+            <li>
+              <strong>Verification States:</strong>{" "}
+              {dataQuality.verifiedCount} Verified &middot;{" "}
+              {dataQuality.underReviewCount} Under review &middot;{" "}
+              {dataQuality.unverifiedCount} Unverified &middot;{" "}
+              {dataQuality.rejectedCount} Rejected.
             </li>
             <li>
               <strong>Non-Certification Notice:</strong> This report is an illustrative

@@ -1,19 +1,30 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Info, AlertTriangle, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
 import { Header } from "@/components/layout/Header";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { AddActivityModal } from "@/components/modals/AddActivityModal";
 import { CalculationDetailModal } from "@/components/modals/CalculationDetailModal";
 import { GuidedDemoOverlay } from "@/components/modals/GuidedDemoOverlay";
-import { cn } from "@/components/ui/Primitives";
+import { ErrorStateCard, SkeletonBlock, cn } from "@/components/ui/Primitives";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { toast, dismissToast } = useEcoTracker();
+  const { toast, dismissToast, isLoading, loadError, retryLoad } =
+    useEcoTracker();
+
+  if (pathname === "/login") {
+    return (
+      <div className="min-h-screen w-full bg-transparent text-emerald-50">
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen w-full bg-transparent text-emerald-50">
@@ -27,7 +38,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Header onOpenMobileNav={() => setMobileOpen(true)} />
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          {children}
+          {loadError ? (
+            <ErrorStateCard message={loadError} onRetry={retryLoad} />
+          ) : isLoading ? (
+            <div className="space-y-4" aria-label="Loading workspace">
+              <SkeletonBlock className="h-12 w-full" />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {[1, 2, 3, 4].map((idx) => (
+                  <SkeletonBlock key={idx} className="h-36 w-full" />
+                ))}
+              </div>
+              <SkeletonBlock className="h-80 w-full" />
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
 

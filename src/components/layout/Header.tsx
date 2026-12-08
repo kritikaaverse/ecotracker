@@ -10,21 +10,27 @@ import {
   CheckCheck,
   ChevronDown,
   Compass,
+  LogIn,
+  LogOut,
   Menu,
   Plus,
-  RotateCcw,
+  RefreshCw,
   Settings,
   UserCircle2,
 } from "lucide-react";
 import { REPORTING_PERIODS } from "@/data/demoData";
 import { useEcoTracker } from "@/context/EcoTrackerContext";
 import { cn } from "@/components/ui/Primitives";
-import { ReportingPeriodId } from "@/types/ecotracker";
+import type { ReportingPeriodId } from "@/types/ecotracker";
 
 const PAGE_HEADINGS: Record<string, { title: string; subtitle: string }> = {
   "/": {
     title: "Welcome back",
     subtitle: "Industrial carbon accounting & plant sustainability intelligence",
+  },
+  "/demo": {
+    title: "Demo Sandbox",
+    subtitle: "Read-only illustrative carbon accounting showcase",
   },
   "/emissions": {
     title: "Emissions Analytics",
@@ -32,7 +38,8 @@ const PAGE_HEADINGS: Record<string, { title: string; subtitle: string }> = {
   },
   "/activities": {
     title: "Activity Records",
-    subtitle: "Plant energy, fuel, logistics & waste ledger with CSV export",
+    subtitle:
+      "Plant energy, fuel, logistics & waste ledger with verification & CSV export",
   },
   "/insights": {
     title: "Sustainability Insights",
@@ -44,11 +51,12 @@ const PAGE_HEADINGS: Record<string, { title: string; subtitle: string }> = {
   },
   "/reports": {
     title: "Reports & Audit Exports",
-    subtitle: "Illustrative BRSR Core & GHG inventory summary packs",
+    subtitle: "Authorized GHG inventory packs with formula-safe CSV & JSON",
   },
   "/settings": {
     title: "Platform Settings",
-    subtitle: "Organization profile, alert thresholds & demo workspace controls",
+    subtitle:
+      "Organization profile, emission factors, RBAC members & preferences",
   },
 };
 
@@ -56,6 +64,10 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
+    isDemoMode,
+    authUser,
+    can,
+    logout,
     organizations,
     currentOrganization,
     setOrganizationId,
@@ -68,6 +80,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
     markNotificationRead,
     markAllNotificationsRead,
     settings,
+    refreshWorkspace,
     resetDemoWorkspace,
   } = useEcoTracker();
 
@@ -98,7 +111,11 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   }, [pathname]);
 
   const meta = PAGE_HEADINGS[pathname] ?? PAGE_HEADINGS["/"];
-  const firstName = settings.auditorName.split(" ")[0] || "Kritika";
+  const displayName = authUser?.name ?? settings.auditorName;
+  const displayEmail = authUser?.email ?? settings.auditorEmail;
+  const displayRole = authUser?.role ?? "DEMO VIEWER";
+  const firstName = displayName.split(" ")[0] || "User";
+  const canCreateActivity = can("activity:create");
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-emerald-500/15 bg-[#060b09]/85 px-4 py-3.5 backdrop-blur-xl sm:px-6 lg:px-8">
@@ -119,7 +136,11 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
                 {pathname === "/" ? `${meta.title}, ${firstName}` : meta.title}
               </h1>
               <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                Illustrative Demo
+                {isDemoMode
+                  ? "Read-Only Demo"
+                  : currentOrganization.isDemo
+                    ? "Seeded Demo Org"
+                    : "Authenticated"}
               </span>
             </div>
             <p className="text-xs text-emerald-100/60">{meta.subtitle}</p>
@@ -134,7 +155,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
             <select
               aria-label="Select organization"
               value={currentOrganization.id}
-              onChange={(e) => setOrganizationId(e.target.value)}
+              onChange={(e) => void setOrganizationId(e.target.value)}
               className="h-9 max-w-[230px] cursor-pointer appearance-none rounded-xl border border-emerald-500/20 bg-[#0b1511] pl-8 pr-8 text-xs font-medium text-emerald-50 transition hover:border-emerald-400/40 focus:border-emerald-400 focus:outline-none"
             >
               {organizations.map((org) => (
@@ -165,28 +186,32 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
           </div>
 
           {/* Start Guided Demo Button */}
-          <button
-            type="button"
-            onClick={() => {
-              router.push("/");
-              startGuidedDemo();
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
-          >
-            <Compass className="h-3.5 w-3.5 text-emerald-300" />
-            <span className="hidden sm:inline">Start Guided Demo</span>
-            <span className="sm:hidden">Demo</span>
-          </button>
+          {!isDemoMode && (
+            <button
+              type="button"
+              onClick={() => {
+                router.push("/");
+                startGuidedDemo();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+            >
+              <Compass className="h-3.5 w-3.5 text-emerald-300" />
+              <span className="hidden sm:inline">Start Guided Demo</span>
+              <span className="sm:hidden">Tour</span>
+            </button>
+          )}
 
           {/* Quick Add Activity Button */}
-          <button
-            type="button"
-            onClick={() => openAddActivityModal()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-emerald-950 shadow-[0_0_20px_-5px_rgba(16,185,129,0.7)] transition hover:bg-emerald-400 active:scale-[0.98]"
-          >
-            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-            <span>Add Activity</span>
-          </button>
+          {canCreateActivity && (
+            <button
+              type="button"
+              onClick={() => openAddActivityModal()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-emerald-950 shadow-[0_0_20px_-5px_rgba(16,185,129,0.7)] transition hover:bg-emerald-400 active:scale-[0.98]"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>Add Activity</span>
+            </button>
+          )}
 
           {/* Notifications Dropdown */}
           <div ref={notifRef} className="relative">
@@ -222,7 +247,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
                   {unreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={markAllNotificationsRead}
+                      onClick={() => void markAllNotificationsRead()}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
                     >
                       <CheckCheck className="h-3.5 w-3.5" />
@@ -231,36 +256,44 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
                   )}
                 </div>
                 <div className="max-h-80 divide-y divide-emerald-500/10 overflow-y-auto">
-                  {notifications.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        markNotificationRead(item.id);
-                        setOpenMenu({ type: null, path: pathname });
-                        router.push(item.href);
-                      }}
-                      className={cn(
-                        "flex w-full flex-col gap-1 px-4 py-3 text-left transition hover:bg-emerald-500/[0.07]",
-                        !item.read && "bg-emerald-500/[0.04]"
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-emerald-50">
-                          {item.title}
-                        </span>
-                        {!item.read && (
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  {notifications.length === 0 ? (
+                    <p className="px-4 py-6 text-center text-xs text-emerald-100/50">
+                      No notifications for this organization.
+                    </p>
+                  ) : (
+                    notifications.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          void markNotificationRead(item.id);
+                          setOpenMenu({ type: null, path: pathname });
+                          if (!isDemoMode) {
+                            router.push(item.href);
+                          }
+                        }}
+                        className={cn(
+                          "flex w-full flex-col gap-1 px-4 py-3 text-left transition hover:bg-emerald-500/[0.07]",
+                          !item.read && "bg-emerald-500/[0.04]"
                         )}
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-emerald-100/65">
-                        {item.description}
-                      </p>
-                      <span className="text-[10px] text-emerald-300/60">
-                        {item.timestamp}
-                      </span>
-                    </button>
-                  ))}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-emerald-50">
+                            {item.title}
+                          </span>
+                          {!item.read && (
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                          )}
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-emerald-100/65">
+                          {item.description}
+                        </p>
+                        <span className="text-[10px] text-emerald-300/60">
+                          {item.timestamp}
+                        </span>
+                      </button>
+                    ))
+                  )}
                 </div>
               </div>
             )}
@@ -284,7 +317,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
               className="inline-flex h-9 items-center gap-2 rounded-xl border border-emerald-500/20 bg-[#0b1511] px-2.5 text-xs font-medium text-emerald-50 transition hover:border-emerald-400/40"
             >
               <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/20 text-[11px] font-bold text-emerald-300">
-                {settings.auditorName
+                {displayName
                   .split(" ")
                   .map((s) => s[0])
                   .join("")
@@ -302,38 +335,79 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
                     <UserCircle2 className="h-8 w-8 text-emerald-400" />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-white">
-                        {settings.auditorName}
+                        {displayName}
                       </p>
                       <p className="truncate text-[11px] text-emerald-100/60">
-                        {settings.auditorEmail}
+                        {displayEmail}
                       </p>
                     </div>
                   </div>
-                  <p className="mt-2 rounded-lg bg-emerald-950/50 px-2 py-1 text-[10px] text-emerald-300/85">
-                    Role: {settings.auditorRole} (Demo)
+                  <p className="mt-2 rounded-lg bg-emerald-950/50 px-2 py-1 text-[10px] font-medium text-emerald-300/85">
+                    Role: {displayRole}
                   </p>
                 </div>
 
                 <div className="mt-1.5 space-y-1">
-                  <Link
-                    href="/settings"
-                    onClick={() => setOpenMenu({ type: null, path: pathname })}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-emerald-100/80 transition hover:bg-emerald-500/10 hover:text-white"
-                  >
-                    <Settings className="h-3.5 w-3.5 text-emerald-400" />
-                    Workspace &amp; Threshold Settings
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetDemoWorkspace();
-                      setOpenMenu({ type: null, path: pathname });
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs text-amber-200/90 transition hover:bg-amber-500/10"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
-                    Reset Illustrative Demo Data
-                  </button>
+                  {isDemoMode ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetDemoWorkspace();
+                          setOpenMenu({ type: null, path: pathname });
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs text-emerald-100/80 transition hover:bg-emerald-500/10 hover:text-white"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-emerald-400" />
+                        Reset Demo Filters
+                      </button>
+                      <Link
+                        href="/login"
+                        onClick={() =>
+                          setOpenMenu({ type: null, path: pathname })
+                        }
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-emerald-300 transition hover:bg-emerald-500/10"
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        Sign In to Organization
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        href="/settings"
+                        onClick={() =>
+                          setOpenMenu({ type: null, path: pathname })
+                        }
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-emerald-100/80 transition hover:bg-emerald-500/10 hover:text-white"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-emerald-400" />
+                        Workspace &amp; Access Settings
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void refreshWorkspace();
+                          setOpenMenu({ type: null, path: pathname });
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs text-emerald-100/80 transition hover:bg-emerald-500/10 hover:text-white"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-emerald-400" />
+                        Sync Workspace Data
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu({ type: null, path: pathname });
+                          void logout();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs text-rose-200/90 transition hover:bg-rose-500/10"
+                      >
+                        <LogOut className="h-3.5 w-3.5 text-rose-400" />
+                        Sign Out
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             )}

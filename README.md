@@ -1,3 +1,4 @@
+
 # EcoTracker 🌱
 ### Sustainability Intelligence for Indian Manufacturing SMEs
 
@@ -407,10 +408,152 @@ Run linting:
 
 ```bash
 npm run lint
+
+# EcoTracker — Industrial Carbon Accounting & Sustainability Intelligence
+
+EcoTracker is a tenant-isolated, full-stack Next.js 16 + PostgreSQL + Prisma carbon accounting platform built for industrial SMEs and manufacturers. It preserves all interactive analytics, Scope 1–3 modeling, deterministic insights, reduction planning, data-quality checks, and executive reporting while replacing prototype `localStorage` persistence with server-side PostgreSQL, role-based access control (RBAC), immutable audit logging, and security-hardened APIs.
+
+---
+
+## Architecture Overview
+
+```
+Browser (Next.js App Router + React 19 + Tailwind CSS v4 + Recharts)
+  ├── Public Routes: /login (Auth), /demo (Read-Only Synthetic Sandbox)
+  └── Protected Routes: /, /emissions, /activities, /insights, /planner, /reports, /settings
+         │
+         ▼
+Next.js 16 Proxy (`src/proxy.ts`)
+  ├── Security Headers (CSP, X-Frame-Options: DENY, nosniff, Referrer-Policy, HSTS)
+  ├── Origin-Validated CORS (no wildcard `*`)
+  └── Optimistic Session Cookie Gate -> Redirects unauthenticated pages to `/login`
+         │
+         ▼
+Authenticated Route Handlers (`src/app/api/**`)
+  ├── `requireAuthContext(permission)` -> DB-verified session + OrganizationMembership RBAC
+  ├── Zod `.strict()` Validation (rejects unknown fields / mass assignment / bad IDs)
+  ├── Sliding-Window Rate Limiter (`src/lib/security/rateLimit.ts`)
+  └── Service & Domain Layer (`src/lib/services/*`, `src/lib/domain/emissions.ts`)
+         ├── Server-Side Emissions Calculation & Unit Conversion
+         ├── Immutable `calculationContext` Factor Snapshots
+         ├── Transactional Mutations (`prisma.$transaction`) + Append-Only `AuditLog`
+         └── Formula-Injection-Safe CSV / JSON Exports (`src/lib/security/csv.ts`)
+         │
+         ▼
+PostgreSQL (Neon / Supabase / Local Docker Postgres) via Prisma ORM
 ```
 
 ---
 
+## Technology Stack
+
+- **Framework:** Next.js 16.5.1 (App Router, Turbopack, `proxy.ts`)
+- **UI:** React 19, TypeScript (strict), Tailwind CSS v4, Recharts, Lucide React
+- **Database & ORM:** PostgreSQL + Prisma ORM (`@prisma/client` v6)
+- **Validation & Security:** Zod v4, Node async `crypto.scrypt` + `timingSafeEqual`, HMAC-SHA256 signed DB sessions
+- **Testing:** Vitest (`tests/unit`, `tests/security`, `tests/integration`)
+
+---
+
+## Database Schema Overview (`prisma/schema.prisma`)
+
+Every organization-owned entity is linked to `organizationId` and isolated by server-side session membership:
+
+- **`User`** — Email, name, `scrypt` password hash (`scrypt$v1$<salt>$<hash>`), `isActive`, `lastLoginAt`
+- **`Session`** — SHA-256 `tokenHash`, `userId`, `activeOrganizationId`, `expiresAt`, `revokedAt` (server-side invalidation on logout)
+- **`Organization`** — Plant profile, location, sector, turnover, production output, grid region, baseline
+- **`OrganizationMembership`** — `(userId, organizationId)` unique pair with `MembershipRole`: `OWNER | ADMIN | ANALYST | VIEWER`
+- **`OrganizationSettings`** — Spike alert threshold, intensity target, default KPI unit, notification flags
+- **`ReportingPeriod`** — Period boundaries (`startDate`, `endDate`, `comparisonStartDate`, `comparisonEndDate`, `status`)
+- **`EmissionFactor`** — Versioned factors (`OFFICIALLY_SOURCED`, `ORG_DEFINED`, `ILLUSTRATIVE`, `CUSTOM`) with `source`, `version`, `effectiveFrom`, `effectiveTo`
+- **`ActivityRecord`** — Activity quantities, server-computed `co2eKg`, immutable `calculationContext` JSON snapshot, `verificationStatus` (`UNVERIFIED | UNDER_REVIEW | VERIFIED | REJECTED`), `verifiedById`, `verifiedAt`, `idempotencyKey`
+- **`ReductionInitiative`** — Abatement levers with `status`, `adoptionPct`, and `maxAnnualAbatementTco2e`
+- **`PlannerScenario`** — Persisted what-if reduction parameters per organization
+- **`AuditLog`** — Append-only server audit trail (`actorId`, `actorEmail`, `action`, `entityType`, `entityId`, `beforeState`, `afterState`, `createdAt`)
+- **`Notification`** — Organization-scoped alert feed
+
+---
+
+## Authentication & Role-Based Authorization
+
+- **Session Handling:** `POST /api/auth/login` verifies credentials with `scryptSync` + `timingSafeEqual`, creates a DB `Session` row (8-hour TTL), and sets an `HttpOnly`, `SameSite=Lax`, `Secure` (in production) HMAC-signed cookie (`ecotracker_session`).
+- **Logout Invalidation:** `POST /api/auth/logout` sets `revokedAt` on the database session and clears the cookie.
+- **Tenant Resolution:** `requireAuthContext()` resolves `activeOrganizationId` and `role` strictly from the user's server-side `Session` and `OrganizationMembership` in PostgreSQL. Client-supplied `organizationId` parameters are never trusted.
+- **Role Permissions (`src/lib/security/rbac.ts`):**
+  - **OWNER:** Full organization control, including managing Admins/Owners, settings, factors, verification, deletion, and exports.
+  - **ADMIN:** Manage activities, verification states, emission factors, organization profile/settings, and Analyst/Viewer members (cannot promote to or modify Owners/Admins).
+  - **ANALYST:** Create and edit activity records, manage initiatives/scenarios, view audit logs, and export reports. Cannot delete records, verify/reject records, or change org settings/members.
+  - **VIEWER:** Read-only access to dashboards, analytics, audit logs, and exports.
+
+### Safe Demo Experience
+
+- Navigating to `/demo` launches a **Read-Only Demo Sandbox** backed strictly by synthetic `src/data/demoData.ts` data. No private database records are exposed and no backend writes are allowed.
+- When `ALLOW_DEMO_MODE="true"` is set in `.env`, `/login` displays seeded evaluation account email hints for testing the 4 RBAC roles and cross-tenant isolation (`owner@vindhya-demo.in` vs EcoForge users). Set `ALLOW_DEMO_MODE="false"` in private production deployments.
+
+---
+
+## API Endpoints
+
+| Endpoint | Methods | Purpose & Auth |
+| --- | --- | --- |
+| `/api/health` | `GET` | Non-sensitive DB & demo configuration status |
+| `/api/auth/login` | `POST` | Rate-limited credential login + DB session creation |
+| `/api/auth/logout` | `POST` | Revokes DB session + clears cookie |
+| `/api/auth/session` | `GET` | Current authenticated user, organizations & permissions |
+| `/api/auth/switch-organization` | `POST` | Switches active org after verifying DB membership |
+| `/api/workspace` | `GET` | Single-request dashboard snapshot (KPIs, charts, quality, audit) |
+| `/api/organizations` | `GET`, `PATCH` | Authorized org list; update active org (`org:update`) |
+| `/api/members` | `GET`, `POST` | List/add org members (`members:read` / `members:manage`) |
+| `/api/members/[id]` | `PATCH` | Update member role with hierarchy enforcement |
+| `/api/activities` | `GET`, `POST` | Paginated/filtered/sorted ledger + server-calculated create |
+| `/api/activities/[id]` | `PATCH`, `DELETE` | Tenant-isolated update (recalculates) & delete |
+| `/api/activities/[id]/verify` | `POST` | Verify / Under review / Reject (`activity:verify`) |
+| `/api/emission-factors` | `GET`, `POST` | List active catalog; create versioned factor (`factor:manage`) |
+| `/api/emission-factors/[id]` | `PATCH` | Update org-owned factor without mutating past records |
+| `/api/emissions/summary` | `GET` | Period KPIs, monthly series, breakdown, data quality |
+| `/api/emissions/hotspots` | `GET` | Period emission hotspots |
+| `/api/insights` | `GET` | Deterministic variance & share insights |
+| `/api/initiatives` | `GET`, `POST` | List/create reduction initiatives |
+| `/api/initiatives/[id]` | `PATCH` | Update initiative status & adoption percentage |
+| `/api/scenarios` | `GET`, `PATCH` | Read/persist what-if simulator parameters |
+| `/api/reports` | `GET` | Authorized JSON or formula-safe CSV export + audit log |
+| `/api/audit` | `GET` | Paginated read-only audit history (`audit:read`) |
+| `/api/settings` | `GET`, `PATCH` | Organization workspace thresholds & preferences |
+| `/api/notifications/read` | `POST` | Mark organization notifications as read |
+
+---
+
+## Security Measures
+
+1. **Input & Mass Assignment Protection:** All request bodies and query parameters are validated with Zod `.strict()` schemas (`src/lib/validation/schemas.ts`), rejecting unexpected properties, invalid dates, non-positive quantities, and invalid IDs (`400`).
+2. **SQL Injection & XSS Protection:** All database queries use parameterized Prisma ORM queries. No raw SQL string concatenation or `dangerouslySetInnerHTML` is used.
+3. **CSV Formula Injection Protection:** `sanitizeCsvCell` (`src/lib/security/csv.ts`) neutralizes cells starting with `=`, `+`, `-`, `@`, `\t`, or `\r` using a leading single quote (`'`).
+4. **Rate Limiting:** Sliding-window rate limiting (`src/lib/security/rateLimit.ts`) protects login (`10 req / 15 min`), writes (`60 req / min`), exports (`20 req / min`), and reads (`180 req / min`).
+5. **Security Headers, CORS & CSRF:** `src/proxy.ts` and `next.config.ts` enforce `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Strict-Transport-Security` (prod), `poweredByHeader: false`, origin-checked CORS without wildcards, and `Origin` / `Referer` / `Sec-Fetch-Site` CSRF validation on mutations.
+6. **Immutable Calculation & Audit Integrity:** `ActivityRecord.calculationContext` snapshots the factor value, unit, version, and formula at calculation time so updating an `EmissionFactor` never silently alters historical emissions. `AuditLog` is protected both at the API layer (no update/delete routes) and at the PostgreSQL layer (`audit_log_immutable_guard` trigger in `prisma/migrations/0002_audit_immutability/migration.sql`).
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` (never commit `.env` to Git):
+
+```env
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ecotracker?schema=public"
+SESSION_SECRET="replace-with-a-long-random-hex-secret-at-least-32-chars"
+ALLOW_DEMO_MODE="true"
+DEMO_SEED_PASSWORD="EcoTracker!Demo2026"
+ALLOWED_ORIGINS="http://localhost:3000"
+```
+
+Generate a strong `SESSION_SECRET` with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+(feat: add secure multi-tenant PostgreSQL backend)
+```
+
+---
 ## 9. Demo Environment
 
 **Live Demo:** https://ecotracker-gamma.vercel.app/
@@ -589,3 +732,68 @@ These references provide background and context. Their inclusion does not imply 
 ---
 
 **EcoTracker — Measure. Understand. Reduce.** 🌍
+## Local Development, Migrations & Seeding
+
+1. **Install dependencies & generate Prisma Client:**
+   ```bash
+   npm install
+   npm run prisma:generate
+   ```
+
+2. **Start a free-tier PostgreSQL database** (either [Neon](https://neon.tech), [Supabase](https://supabase.com), or local Docker Postgres):
+   ```bash
+   docker run --name ecotracker-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=ecotracker -p 5432:5432 -d postgres:16
+   ```
+
+3. **Apply database migrations and seed initial data:**
+   ```bash
+   npm run prisma:migrate
+   npm run prisma:seed
+   ```
+
+4. **Start the development server:**
+   ```bash
+   npm run dev
+   ```
+   Open [http://localhost:3000/login](http://localhost:3000/login) (or [http://localhost:3000/demo](http://localhost:3000/demo) for the read-only sandbox).
+
+---
+
+## Testing & Verification Commands
+
+```bash
+npm run typecheck   # Strict TypeScript check (tsc --noEmit)
+npm run lint        # ESLint (eslint-config-next)
+npm test            # Vitest unit, security & API integration tests
+npm run build       # Production Next.js build
+npm audit           # Dependency vulnerability check
+```
+
+---
+
+## Deployment Instructions (Vercel + Neon / Supabase)
+
+1. Provision a free-tier PostgreSQL database on **Neon** or **Supabase** and copy the pooled `DATABASE_URL` (with `?sslmode=require`).
+2. Push the repository to GitHub and import it into **Vercel**.
+3. Configure the following Environment Variables in Vercel Project Settings:
+   - `DATABASE_URL`
+   - `SESSION_SECRET` (64-char random hex)
+   - `ALLOWED_ORIGINS` (your production `https://...vercel.app` URL)
+   - `ALLOW_DEMO_MODE` (`"false"` for private production, or `"true"` for hackathon judging)
+   - `DEMO_SEED_PASSWORD` (if seeding demo accounts)
+4. Run migrations & seed against your production/staging database from your CI or local terminal:
+   ```bash
+   npx prisma migrate deploy
+   npm run prisma:seed
+   ```
+5. Build command on Vercel: `npx prisma generate && npm run build`.
+
+---
+
+## Known Limitations & Non-Certification Notice
+
+- **Rate Limiter Storage:** The built-in rate limiter uses an in-memory sliding window per server instance; for multi-region serverless scale, back `checkRateLimit` with Redis/Upstash or PostgreSQL.
+- **No Self-Service Public Registration:** To prevent unauthorized tenant creation, new organization members are provisioned by an organization `OWNER` or `ADMIN` via `/settings` (`POST /api/members`).
+- **No Regulatory Certification Claim:** Seeded demo multipliers and user-entered factors do not constitute BRSR, GHG Protocol, or CCTS compliance certification without independent third-party assurance.
+- **Local Verification Note:** In environments without a running PostgreSQL server, `npm test` exercises API route integration, RBAC, transactions, and tenant isolation against an in-memory transactional Prisma test double; run `npm run prisma:migrate && npm run prisma:seed` against PostgreSQL before live runtime testing.
+(feat: add secure multi-tenant PostgreSQL backend)

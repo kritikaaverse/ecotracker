@@ -28,7 +28,9 @@ const HOTSPOT_ICONS: Record<
 };
 
 export function HotspotsGrid() {
-  const { hotspots, isTransitioning, openAddActivityModal } = useEcoTracker();
+  const { hotspots, isTransitioning, openAddActivityModal, can, isDemoMode } =
+    useEcoTracker();
+  const canCreate = can("activity:create");
 
   return (
     <section aria-label="Emission Hotspots">
@@ -41,13 +43,15 @@ export function HotspotsGrid() {
             Core industrial energy, fuel, travel &amp; waste drivers requiring focus
           </p>
         </div>
-        <Link
-          href="/insights"
-          className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300 transition hover:text-emerald-200"
-        >
-          View diagnostics
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+        {!isDemoMode && (
+          <Link
+            href="/insights"
+            className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300 transition hover:text-emerald-200"
+          >
+            View diagnostics
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        )}
       </div>
 
       {isTransitioning ? (
@@ -128,20 +132,28 @@ export function HotspotsGrid() {
                 </div>
 
                 <div className="mt-4 flex items-center justify-between border-t border-emerald-500/10 pt-3">
-                  <Link
-                    href={`/activities?category=${encodeURIComponent(spot.key)}`}
-                    className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
-                  >
-                    Inspect logs
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => openAddActivityModal(spot.key)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20"
-                  >
-                    <Plus className="h-3 w-3" />
-                    Log
-                  </button>
+                  {!isDemoMode ? (
+                    <Link
+                      href={`/activities?category=${encodeURIComponent(spot.key)}`}
+                      className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
+                    >
+                      Inspect logs
+                    </Link>
+                  ) : (
+                    <span className="text-[11px] text-emerald-100/45">
+                      {spot.severity} driver
+                    </span>
+                  )}
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => openAddActivityModal(spot.key)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Log
+                    </button>
+                  )}
                 </div>
               </Card>
             );

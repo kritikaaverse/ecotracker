@@ -8,10 +8,12 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Factory,
   FileSpreadsheet,
   LayoutDashboard,
   Lightbulb,
+  LogIn,
   Settings,
   Target,
   X,
@@ -48,7 +50,15 @@ export function Sidebar({
   onCloseMobile: () => void;
 }) {
   const pathname = usePathname();
-  const { currentOrganization, insights } = useEcoTracker();
+  const { currentOrganization, insights, isDemoMode, authUser } =
+    useEcoTracker();
+
+  const itemsToRender = isDemoMode
+    ? [
+        { label: "Demo Overview", href: "/demo", icon: Compass },
+        { label: "Sign In", href: "/login", icon: LogIn },
+      ]
+    : NAV_ITEMS;
 
   const navContent = (isMobile: boolean) => {
     const isCompact = collapsed && !isMobile;
@@ -64,7 +74,7 @@ export function Sidebar({
             )}
           >
             <Link
-              href="/"
+              href={isDemoMode ? "/demo" : "/"}
               onClick={onCloseMobile}
               className="flex items-center gap-3 overflow-hidden"
             >
@@ -139,11 +149,11 @@ export function Sidebar({
                 Carbon Intelligence
               </p>
             )}
-            {NAV_ITEMS.map((item) => {
+            {itemsToRender.map((item) => {
               const Icon = item.icon;
               const isActive =
-                item.href === "/"
-                  ? pathname === "/"
+                item.href === "/" || item.href === "/demo"
+                  ? pathname === item.href
                   : pathname.startsWith(item.href);
 
               return (
@@ -171,11 +181,13 @@ export function Sidebar({
                   {!isCompact && (
                     <span className="flex-1 truncate">{item.label}</span>
                   )}
-                  {!isCompact && item.href === "/insights" && insights.length > 0 && (
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-emerald-300">
-                      {insights.length}
-                    </span>
-                  )}
+                  {!isCompact &&
+                    item.href === "/insights" &&
+                    insights.length > 0 && (
+                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-emerald-300">
+                        {insights.length}
+                      </span>
+                    )}
                 </Link>
               );
             })}
@@ -199,7 +211,7 @@ export function Sidebar({
                   Active Facility
                 </span>
                 <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-medium text-emerald-200">
-                  Demo Mode
+                  {isDemoMode ? "Sandbox" : authUser?.role ?? "Tenant"}
                 </span>
               </div>
               <p className="mt-1.5 truncate text-xs font-semibold text-white">

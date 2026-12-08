@@ -6,8 +6,10 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import {
   DEFAULT_SCENARIO_PARAMETERS,
   DEFAULT_WORKSPACE_SETTINGS,
@@ -16,6 +18,7 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_REDUCTION_INITIATIVES,
 } from "@/data/demoData";
+import { ClientApiError, apiRequest } from "@/lib/api/client";
 import {
   computeCategoryBreakdown,
   computeDataQualitySummary,
@@ -28,21 +31,31 @@ import {
   filterComparisonActivities,
   getReportingPeriod,
 } from "@/lib/calculations";
-import {
+import type { Permission } from "@/lib/security/rbac";
+import type {
+  ActivityCategory,
   ActivityRecord,
+  ActivityUnit,
+  AuditLogEntry,
+  AuthenticatedSessionUser,
   CategoryBreakdownItem,
   DataQualitySummary,
   DeterministicInsight,
+  EmissionFactorRecord,
+  FactorTier,
   HotspotSummary,
+  MembershipRole,
   MonthlyEmissionPoint,
   NotificationItem,
   Organization,
+  OrganizationMember,
   ReductionInitiative,
   ReportingPeriod,
   ReportingPeriodId,
   ScenarioParameters,
   ScenarioSimulationResult,
   ScopeKpiSummary,
+  VerificationStatus,
   WorkspaceSettings,
 } from "@/types/ecotracker";
 
@@ -53,11 +66,62 @@ export interface ToastMessage {
   tone: "success" | "info" | "warning";
 }
 
+export interface ActivityMutationPayload {
+  name: string;
+  facility?: string;
+  category: ActivityCategory;
+  unit: ActivityUnit;
+  quantity: number;
+  date: string;
+  notes?: string | null;
+  factorTier: FactorTier;
+  emissionFactorId?: string | null;
+  customFactorValue?: number | null;
+  factorSource?: string | null;
+  factorVersion?: string;
+  factorYear?: string;
+  geographicApplicability?: string;
+  idempotencyKey?: string;
+}
+
+interface WorkspaceSnapshotResponse {
+  user: AuthenticatedSessionUser;
+  permissions: Permission[];
+  organization: Organization;
+  period: ReportingPeriod;
+  settings: WorkspaceSettings;
+  scenarioParams: ScenarioParameters;
+  periodActivities: ActivityRecord[];
+  comparisonActivities: ActivityRecord[];
+  kpi: ScopeKpiSummary;
+  monthlySeries: MonthlyEmissionPoint[];
+  categoryBreakdown: CategoryBreakdownItem[];
+  hotspots: HotspotSummary[];
+  insights: DeterministicInsight[];
+  dataQuality: DataQualitySummary;
+  initiatives: ReductionInitiative[];
+  scenarioResult: ScenarioSimulationResult;
+  emissionFactors: EmissionFactorRecord[];
+  notifications: NotificationItem[];
+  auditLogs: AuditLogEntry[];
+}
+
 interface EcoTrackerContextValue {
+  isDemoMode: boolean;
+  isLoading: boolean;
+  loadError: string | null;
+  retryLoad: () => void;
+  refreshWorkspace: () => Promise<void>;
+
+  authUser: AuthenticatedSessionUser | null;
+  permissions: Permission[];
+  can: (permission: Permission) => boolean;
+  logout: () => Promise<void>;
+
   organizations: Organization[];
   currentOrganization: Organization;
-  setOrganizationId: (id: string) => void;
-  updateCurrentOrganization: (patch: Partial<Organization>) => void;
+  setOrganizationId: (id: string) => Promise<void>;
+  updateCurrentOrganization: (patch: Partial<Organization>) => Promise<void>;
 
   periodId: ReportingPeriodId;
   currentPeriod: ReportingPeriod;
@@ -73,23 +137,62 @@ interface EcoTrackerContextValue {
   hotspots: HotspotSummary[];
   insights: DeterministicInsight[];
   dataQuality: DataQualitySummary;
+  emissionFactors: EmissionFactorRecord[];
+  auditLogs: AuditLogEntry[];
+  members: OrganizationMember[];
+  loadMembers: () => Promise<void>;
+  addMember: (input: {
+    email: string;
+    name: string;
+    password?: string;
+    role: MembershipRole;
+  }) => Promise<void>;
+  updateMemberRole: (
+    membershipId: string,
+    role: MembershipRole
+  ) => Promise<void>;
+  createEmissionFactor: (input: {
+    name: string;
+    category: ActivityCategory;
+    unit: ActivityUnit;
+    factorValue: number;
+    tier: "officially_sourced" | "org_defined" | "custom";
+    source: string;
+    version: string;
+    yearLabel: string;
+    geographicScope: string;
+    effectiveFrom: string;
+    effectiveTo?: string | null;
+  }) => Promise<void>;
+  updateEmissionFactor: (
+    factorId: string,
+    patch: { isActive?: boolean; factorValue?: number; version?: string }
+  ) => Promise<void>;
 
   initiatives: ReductionInitiative[];
   orgInitiatives: ReductionInitiative[];
   updateInitiative: (
     id: string,
     patch: Partial<ReductionInitiative>
-  ) => void;
-  addInitiative: (init: Omit<ReductionInitiative, "id">) => void;
+  ) => Promise<void>;
+  addInitiative: (init: Omit<ReductionInitiative, "id">) => Promise<void>;
 
   scenarioParams: ScenarioParameters;
-  updateScenarioParams: (patch: Partial<ScenarioParameters>) => void;
-  resetScenarioParams: () => void;
+  updateScenarioParams: (patch: Partial<ScenarioParameters>) => Promise<void>;
+  resetScenarioParams: () => Promise<void>;
   scenarioResult: ScenarioSimulationResult;
 
-  addActivity: (record: Omit<ActivityRecord, "id" | "audit">) => void;
-  updateActivity: (id: string, patch: Partial<ActivityRecord>) => void;
-  deleteActivity: (id: string) => void;
+  addActivity: (record: ActivityMutationPayload) => Promise<void>;
+  updateActivity: (
+    id: string,
+    patch: Partial<ActivityMutationPayload>
+  ) => Promise<void>;
+  deleteActivity: (id: string) => Promise<void>;
+  verifyActivity: (
+    id: string,
+    verificationStatus: VerificationStatus,
+    verificationNotes?: string | null
+  ) => Promise<void>;
 
   isActivityModalOpen: boolean;
   editingActivity: ActivityRecord | null;
@@ -110,11 +213,11 @@ interface EcoTrackerContextValue {
 
   notifications: NotificationItem[];
   unreadCount: number;
-  markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
 
   settings: WorkspaceSettings;
-  updateSettings: (patch: Partial<WorkspaceSettings>) => void;
+  updateSettings: (patch: Partial<WorkspaceSettings>) => Promise<void>;
 
   resetDemoWorkspace: () => void;
   toast: ToastMessage | null;
@@ -128,37 +231,55 @@ interface EcoTrackerContextValue {
 
 const EcoTrackerContext = createContext<EcoTrackerContextValue | null>(null);
 
-const STORAGE_KEY = "ecotracker_demo_state_v2";
+const UI_PREF_PERIOD_KEY = "ecotracker_ui_period_v1";
 
 export function EcoTrackerProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const isLoginRoute = pathname === "/login";
+  const isDemoRoute = pathname === "/demo";
+
+  const [periodId, setPeriodIdState] =
+    useState<ReportingPeriodId>("FY26_27_YTD");
+
+  // Authenticated backend state
+  const [authUser, setAuthUser] = useState<AuthenticatedSessionUser | null>(null);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
   const [organizations, setOrganizations] =
     useState<Organization[]>(DEMO_ORGANIZATIONS);
   const [organizationId, setOrgIdState] = useState<string>(
     DEMO_ORGANIZATIONS[0].id
   );
-  const [periodId, setPeriodIdState] =
-    useState<ReportingPeriodId>("FY26_27_YTD");
-  const [allActivities, setAllActivities] = useState<ActivityRecord[]>(
-    INITIAL_DEMO_ACTIVITIES
+  const [periodActivities, setPeriodActivities] = useState<ActivityRecord[]>(
+    []
   );
-  const [initiatives, setInitiatives] = useState<ReductionInitiative[]>(
-    INITIAL_REDUCTION_INITIATIVES
-  );
+  const [comparisonActivities, setComparisonActivities] = useState<
+    ActivityRecord[]
+  >([]);
+  const [initiatives, setInitiatives] = useState<ReductionInitiative[]>([]);
   const [scenarioParams, setScenarioParams] = useState<ScenarioParameters>(
     DEFAULT_SCENARIO_PARAMETERS
   );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    INITIAL_NOTIFICATIONS
-  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [settings, setSettings] = useState<WorkspaceSettings>(
     DEFAULT_WORKSPACE_SETTINGS
   );
+  const [emissionFactors, setEmissionFactors] = useState<
+    EmissionFactorRecord[]
+  >([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [members, setMembers] = useState<OrganizationMember[]>([]);
 
+  const [isLoading, setIsLoading] = useState<boolean>(!isLoginRoute && !isDemoRoute);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Modal & UI state
   const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
   const [editingActivity, setEditingActivity] = useState<ActivityRecord | null>(
     null
@@ -171,69 +292,28 @@ export function EcoTrackerProvider({
   const [isGuidedDemoOpen, setIsGuidedDemoOpen] = useState(false);
   const [guidedDemoStep, setGuidedDemoStep] = useState(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [hydrated, setHydrated] = useState(false);
 
-  // Restore saved demo state from localStorage after mount asynchronously
+  const scenarioDebounceRef = useRef<number | null>(null);
+
+  // Restore harmless UI period preference asynchronously after mount
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as Partial<{
-            organizationId: string;
-            periodId: ReportingPeriodId;
-            activities: ActivityRecord[];
-            initiatives: ReductionInitiative[];
-            scenarioParams: ScenarioParameters;
-            settings: WorkspaceSettings;
-            organizations: Organization[];
-          }>;
-          if (parsed.organizations?.length)
-            setOrganizations(parsed.organizations);
-          if (parsed.organizationId) setOrgIdState(parsed.organizationId);
-          if (parsed.periodId) setPeriodIdState(parsed.periodId);
-          if (parsed.activities?.length) setAllActivities(parsed.activities);
-          if (parsed.initiatives?.length) setInitiatives(parsed.initiatives);
-          if (parsed.scenarioParams) setScenarioParams(parsed.scenarioParams);
-          if (parsed.settings) setSettings(parsed.settings);
+        const saved = window.localStorage.getItem(UI_PREF_PERIOD_KEY);
+        if (
+          saved === "FY26_27_YTD" ||
+          saved === "Q3_FY26_27" ||
+          saved === "Q2_FY26_27" ||
+          saved === "FY25_26"
+        ) {
+          setPeriodIdState(saved);
         }
       } catch {
-        // Ignore malformed storage and retain defaults
-      } finally {
-        setHydrated(true);
+        // ignore storage errors
       }
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          organizationId,
-          periodId,
-          activities: allActivities,
-          initiatives,
-          scenarioParams,
-          settings,
-          organizations,
-        })
-      );
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [
-    hydrated,
-    organizationId,
-    periodId,
-    allActivities,
-    initiatives,
-    scenarioParams,
-    settings,
-    organizations,
-  ]);
 
   const showToast = useCallback(
     (
@@ -241,7 +321,7 @@ export function EcoTrackerProvider({
       description?: string,
       tone: ToastMessage["tone"] = "success"
     ) => {
-      const id = `${Date.now()}`;
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToast({ id, title, description, tone });
     },
     []
@@ -251,168 +331,582 @@ export function EcoTrackerProvider({
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4200);
+    const timer = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const triggerBriefTransition = useCallback(() => {
-    setIsTransitioning(true);
-    window.setTimeout(() => setIsTransitioning(false), 220);
-  }, []);
+  const loadWorkspace = useCallback(
+    async (targetPeriod: ReportingPeriodId) => {
+      if (isLoginRoute || isDemoRoute) {
+        setIsLoading(false);
+        return;
+      }
 
-  const setOrganizationId = useCallback(
-    (id: string) => {
-      if (id === organizationId) return;
-      triggerBriefTransition();
-      setOrgIdState(id);
-      const target = organizations.find((o) => o.id === id);
-      if (target) {
-        showToast("Switched organization", target.name, "info");
+      setLoadError(null);
+      setIsLoading(true);
+      try {
+        const data = await apiRequest<WorkspaceSnapshotResponse>(
+          `/api/workspace?periodId=${encodeURIComponent(targetPeriod)}`
+        );
+        setAuthUser(data.user);
+        setPermissions(data.permissions);
+        setOrganizations(
+          data.user.organizations.map((o) =>
+            o.id === data.organization.id
+              ? data.organization
+              : {
+                  ...DEMO_ORGANIZATIONS[0],
+                  id: o.id,
+                  name: o.name,
+                  isDemo: o.isDemo,
+                  userRole: o.role,
+                }
+          )
+        );
+        setOrgIdState(data.organization.id);
+        setPeriodActivities(data.periodActivities);
+        setComparisonActivities(data.comparisonActivities);
+        setInitiatives(data.initiatives);
+        setScenarioParams(data.scenarioParams);
+        setNotifications(data.notifications);
+        setSettings(data.settings);
+        setEmissionFactors(data.emissionFactors);
+        setAuditLogs(data.auditLogs);
+      } catch (err) {
+        if (err instanceof ClientApiError && err.status === 401) {
+          setAuthUser(null);
+          setPermissions([]);
+          const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
+          router.replace(`/login${next}`);
+          return;
+        }
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to load organization workspace.";
+        setLoadError(message);
+      } finally {
+        setIsLoading(false);
+        setIsTransitioning(false);
       }
     },
-    [organizationId, organizations, showToast, triggerBriefTransition]
+    [isDemoRoute, isLoginRoute, pathname, router]
+  );
+
+  useEffect(() => {
+    if (isDemoRoute || isLoginRoute) return;
+    const timer = window.setTimeout(() => {
+      void loadWorkspace(periodId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isDemoRoute, isLoginRoute, loadWorkspace, periodId]);
+
+  const refreshWorkspace = useCallback(async () => {
+    await loadWorkspace(periodId);
+  }, [loadWorkspace, periodId]);
+
+  const retryLoad = useCallback(() => {
+    void loadWorkspace(periodId);
+  }, [loadWorkspace, periodId]);
+
+  const can = useCallback(
+    (permission: Permission) => {
+      if (isDemoRoute) return false;
+      return permissions.includes(permission);
+    },
+    [isDemoRoute, permissions]
+  );
+
+  const blockDemoMutation = useCallback(
+    (actionName: string) => {
+      showToast(
+        "Read-only Demo Sandbox",
+        `${actionName} requires signing in to an authenticated organization workspace.`,
+        "warning"
+      );
+    },
+    [showToast]
+  );
+
+  const setOrganizationId = useCallback(
+    async (id: string) => {
+      if (id === organizationId) return;
+      if (isDemoRoute) {
+        setIsTransitioning(true);
+        setOrgIdState(id);
+        const target = DEMO_ORGANIZATIONS.find((o) => o.id === id);
+        if (target) showToast("Switched demo organization", target.name, "info");
+        window.setTimeout(() => setIsTransitioning(false), 180);
+        return;
+      }
+
+      setIsTransitioning(true);
+      try {
+        const res = await apiRequest<{
+          activeOrganizationId: string;
+          organization: { id: string; name: string };
+        }>("/api/auth/switch-organization", {
+          method: "POST",
+          body: JSON.stringify({ organizationId: id }),
+        });
+        setOrgIdState(res.activeOrganizationId);
+        await loadWorkspace(periodId);
+        showToast("Switched organization", res.organization.name, "info");
+      } catch (err) {
+        setIsTransitioning(false);
+        showToast(
+          "Organization switch failed",
+          err instanceof Error ? err.message : "Unauthorized organization.",
+          "warning"
+        );
+      }
+    },
+    [isDemoRoute, loadWorkspace, organizationId, periodId, showToast]
   );
 
   const setPeriodId = useCallback(
     (id: ReportingPeriodId) => {
       if (id === periodId) return;
-      triggerBriefTransition();
+      try {
+        window.localStorage.setItem(UI_PREF_PERIOD_KEY, id);
+      } catch {
+        // ignore
+      }
+      setIsTransitioning(true);
       setPeriodIdState(id);
       const p = getReportingPeriod(id);
       showToast("Reporting period updated", p.label, "info");
+      if (isDemoRoute) {
+        window.setTimeout(() => setIsTransitioning(false), 180);
+      }
     },
-    [periodId, showToast, triggerBriefTransition]
+    [isDemoRoute, periodId, showToast]
   );
 
   const updateCurrentOrganization = useCallback(
-    (patch: Partial<Organization>) => {
-      setOrganizations((prev) =>
-        prev.map((org) =>
-          org.id === organizationId ? { ...org, ...patch } : org
-        )
-      );
-      showToast("Organization profile saved");
+    async (patch: Partial<Organization>) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Updating organization profile");
+        return;
+      }
+      try {
+        await apiRequest<{ organization: Organization }>("/api/organizations", {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: patch.name,
+            plantLocation: patch.plantLocation,
+            state: patch.state,
+            sector: patch.sector,
+            annualRevenueCr: patch.annualRevenueCr,
+            productionTonnesPerMonth: patch.productionTonnesPerMonth,
+            employees: patch.employees,
+            gridRegion: patch.gridRegion,
+            baselineAnnualTco2e: patch.baselineAnnualTco2e,
+          }),
+        });
+        await loadWorkspace(periodId);
+        showToast("Organization profile saved");
+      } catch (err) {
+        showToast(
+          "Failed to update organization",
+          err instanceof Error ? err.message : "Request rejected.",
+          "warning"
+        );
+      }
     },
-    [organizationId, showToast]
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
   );
 
   const addActivity = useCallback(
-    (record: Omit<ActivityRecord, "id" | "audit">) => {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const newItem: ActivityRecord = {
-        ...record,
-        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        audit: {
-          createdAt: todayIso,
-          updatedAt: todayIso,
-          lastAction: "Created",
-          responsibleUser: settings.auditorName,
-        },
-      };
-      setAllActivities((prev) =>
-        [newItem, ...prev].sort((a, b) => b.date.localeCompare(a.date))
-      );
-      setNotifications((prev) => [
+    async (record: ActivityMutationPayload) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Adding activity records");
+        return;
+      }
+      const res = await apiRequest<{ activity: ActivityRecord }>(
+        "/api/activities",
         {
-          id: `notif-${Date.now()}`,
-          title: `Logged ${record.category} record`,
-          description: `${record.name} (${(record.co2eKg / 1000).toFixed(2)} tCO2e) added to ${record.scope}.`,
-          timestamp: "Just now",
-          severity: "success",
-          read: false,
-          href: "/activities",
-        },
-        ...prev,
-      ]);
+          method: "POST",
+          body: JSON.stringify(record),
+        }
+      );
+      await loadWorkspace(periodId);
       showToast(
-        "Activity record added",
-        `${record.name} — ${(record.co2eKg / 1000).toFixed(2)} tCO2e`
+        "Activity record saved",
+        `${res.activity.name} — ${(res.activity.co2eKg / 1000).toFixed(2)} tCO2e`
       );
     },
-    [settings.auditorName, showToast]
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
   );
 
   const updateActivity = useCallback(
-    (id: string, patch: Partial<ActivityRecord>) => {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      setAllActivities((prev) =>
-        prev
-          .map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  ...patch,
-                  audit: {
-                    ...item.audit,
-                    updatedAt: todayIso,
-                    lastAction: "Updated" as const,
-                    responsibleUser: settings.auditorName,
-                  },
-                }
-              : item
-          )
-          .sort((a, b) => b.date.localeCompare(a.date))
+    async (id: string, patch: Partial<ActivityMutationPayload>) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Editing activity records");
+        return;
+      }
+      await apiRequest<{ activity: ActivityRecord }>(
+        `/api/activities/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        }
       );
+      await loadWorkspace(periodId);
       showToast("Activity record updated");
     },
-    [settings.auditorName, showToast]
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
   );
 
   const deleteActivity = useCallback(
-    (id: string) => {
-      setAllActivities((prev) => prev.filter((item) => item.id !== id));
-      showToast("Activity record deleted", undefined, "warning");
+    async (id: string) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Deleting activity records");
+        return;
+      }
+      try {
+        await apiRequest<{ deleted: boolean }>(
+          `/api/activities/${encodeURIComponent(id)}`,
+          { method: "DELETE" }
+        );
+        await loadWorkspace(periodId);
+        showToast("Activity record deleted", undefined, "warning");
+      } catch (err) {
+        showToast(
+          "Delete failed",
+          err instanceof Error ? err.message : "Permission denied.",
+          "warning"
+        );
+      }
     },
-    [showToast]
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
+  );
+
+  const verifyActivity = useCallback(
+    async (
+      id: string,
+      verificationStatus: VerificationStatus,
+      verificationNotes?: string | null
+    ) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Verifying activity records");
+        return;
+      }
+      try {
+        await apiRequest<{ activity: ActivityRecord }>(
+          `/api/activities/${encodeURIComponent(id)}/verify`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              verificationStatus,
+              verificationNotes: verificationNotes ?? null,
+            }),
+          }
+        );
+        await loadWorkspace(periodId);
+        showToast("Verification updated", `Status set to ${verificationStatus}`);
+      } catch (err) {
+        showToast(
+          "Verification failed",
+          err instanceof Error ? err.message : "Permission denied.",
+          "warning"
+        );
+      }
+    },
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
   );
 
   const updateInitiative = useCallback(
-    (id: string, patch: Partial<ReductionInitiative>) => {
-      setInitiatives((prev) =>
-        prev.map((init) => (init.id === id ? { ...init, ...patch } : init))
-      );
+    async (id: string, patch: Partial<ReductionInitiative>) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Updating reduction initiatives");
+        return;
+      }
+      try {
+        await apiRequest<{ initiative: ReductionInitiative }>(
+          `/api/initiatives/${encodeURIComponent(id)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              title: patch.title,
+              status: patch.status,
+              adoptionPct: patch.adoptionPct,
+              maxAnnualAbatementTco2e: patch.maxAnnualAbatementTco2e,
+              owner: patch.owner,
+              timeline: patch.timeline,
+              description: patch.description,
+            }),
+          }
+        );
+        await loadWorkspace(periodId);
+      } catch (err) {
+        showToast(
+          "Update failed",
+          err instanceof Error ? err.message : "Unable to update initiative.",
+          "warning"
+        );
+      }
     },
-    []
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
   );
 
   const addInitiative = useCallback(
-    (init: Omit<ReductionInitiative, "id">) => {
-      const created: ReductionInitiative = {
-        ...init,
-        id: `init-${Date.now()}`,
-      };
-      setInitiatives((prev) => [created, ...prev]);
-      showToast("Reduction initiative created", init.title);
+    async (init: Omit<ReductionInitiative, "id">) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Creating reduction initiatives");
+        return;
+      }
+      try {
+        await apiRequest<{ initiative: ReductionInitiative }>(
+          "/api/initiatives",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: init.title,
+              category: init.category,
+              targetScope: init.targetScope,
+              status: init.status,
+              adoptionPct: init.adoptionPct,
+              maxAnnualAbatementTco2e: init.maxAnnualAbatementTco2e,
+              owner: init.owner,
+              timeline: init.timeline,
+              description: init.description,
+            }),
+          }
+        );
+        await loadWorkspace(periodId);
+        showToast("Reduction initiative created", init.title);
+      } catch (err) {
+        showToast(
+          "Create failed",
+          err instanceof Error ? err.message : "Permission denied.",
+          "warning"
+        );
+      }
     },
-    [showToast]
+    [blockDemoMutation, isDemoRoute, loadWorkspace, periodId, showToast]
   );
 
   const updateScenarioParams = useCallback(
-    (patch: Partial<ScenarioParameters>) => {
-      setScenarioParams((prev) => ({ ...prev, ...patch }));
+    async (patch: Partial<ScenarioParameters>) => {
+      const next = { ...scenarioParams, ...patch };
+      setScenarioParams(next);
+
+      if (isDemoRoute) return;
+      if (!permissions.includes("scenario:manage")) return;
+
+      if (scenarioDebounceRef.current) {
+        window.clearTimeout(scenarioDebounceRef.current);
+      }
+      scenarioDebounceRef.current = window.setTimeout(() => {
+        void apiRequest("/api/scenarios", {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        }).catch((err) => {
+          showToast(
+            "Scenario save failed",
+            err instanceof Error ? err.message : "Unable to persist scenario.",
+            "warning"
+          );
+        });
+      }, 350);
     },
-    []
+    [isDemoRoute, permissions, scenarioParams, showToast]
   );
 
-  const resetScenarioParams = useCallback(() => {
+  const resetScenarioParams = useCallback(async () => {
     setScenarioParams(DEFAULT_SCENARIO_PARAMETERS);
+    if (!isDemoRoute && permissions.includes("scenario:manage")) {
+      try {
+        await apiRequest("/api/scenarios", {
+          method: "PATCH",
+          body: JSON.stringify(DEFAULT_SCENARIO_PARAMETERS),
+        });
+      } catch (err) {
+        showToast(
+          "Scenario reset failed",
+          err instanceof Error ? err.message : "Unable to reset scenario.",
+          "warning"
+        );
+        return;
+      }
+    }
     showToast("Scenario sliders reset", undefined, "info");
-  }, [showToast]);
+  }, [isDemoRoute, permissions, showToast]);
+
+  const updateSettings = useCallback(
+    async (patch: Partial<WorkspaceSettings>) => {
+      if (isDemoRoute) {
+        setSettings((prev) => ({ ...prev, ...patch }));
+        showToast("Demo threshold updated in view only", undefined, "info");
+        return;
+      }
+      try {
+        const res = await apiRequest<{ settings: WorkspaceSettings }>(
+          "/api/settings",
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              alertThresholdPct: patch.alertThresholdPct,
+              intensityTargetPerTonne: patch.intensityTargetPerTonne,
+              defaultUnitSystem: patch.defaultUnitSystem,
+              notifyWeeklyDigest: patch.notifyWeeklyDigest,
+              notifySpikeAlerts: patch.notifySpikeAlerts,
+            }),
+          }
+        );
+        setSettings(res.settings);
+        showToast("Settings saved");
+      } catch (err) {
+        showToast(
+          "Settings update failed",
+          err instanceof Error ? err.message : "Permission denied.",
+          "warning"
+        );
+      }
+    },
+    [isDemoRoute, showToast]
+  );
+
+  const loadMembers = useCallback(async () => {
+    if (isDemoRoute || !permissions.includes("members:read")) return;
+    try {
+      const data = await apiRequest<{ members: OrganizationMember[] }>(
+        "/api/members"
+      );
+      setMembers(data.members);
+    } catch {
+      // ignore if user lacks permission
+    }
+  }, [isDemoRoute, permissions]);
+
+  const addMember = useCallback(
+    async (input: {
+      email: string;
+      name: string;
+      password?: string;
+      role: MembershipRole;
+    }) => {
+      const data = await apiRequest<{ member: OrganizationMember }>(
+        "/api/members",
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        }
+      );
+      setMembers((prev) => {
+        const exists = prev.some((m) => m.id === data.member.id);
+        return exists
+          ? prev.map((m) => (m.id === data.member.id ? data.member : m))
+          : [...prev, data.member];
+      });
+      await loadWorkspace(periodId);
+      showToast("Member added", `${data.member.email} (${data.member.role})`);
+    },
+    [loadWorkspace, periodId, showToast]
+  );
+
+  const updateMemberRole = useCallback(
+    async (membershipId: string, role: MembershipRole) => {
+      const data = await apiRequest<{ member: OrganizationMember }>(
+        `/api/members/${encodeURIComponent(membershipId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ role }),
+        }
+      );
+      setMembers((prev) =>
+        prev.map((m) => (m.id === data.member.id ? data.member : m))
+      );
+      await loadWorkspace(periodId);
+      showToast("Role updated", `${data.member.name} → ${data.member.role}`);
+    },
+    [loadWorkspace, periodId, showToast]
+  );
+
+  const createEmissionFactor = useCallback(
+    async (input: {
+      name: string;
+      category: ActivityCategory;
+      unit: ActivityUnit;
+      factorValue: number;
+      tier: "officially_sourced" | "org_defined" | "custom";
+      source: string;
+      version: string;
+      yearLabel: string;
+      geographicScope: string;
+      effectiveFrom: string;
+      effectiveTo?: string | null;
+    }) => {
+      await apiRequest<{ factor: EmissionFactorRecord }>(
+        "/api/emission-factors",
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        }
+      );
+      await loadWorkspace(periodId);
+      showToast("Emission factor added", input.name);
+    },
+    [loadWorkspace, periodId, showToast]
+  );
+
+  const updateEmissionFactor = useCallback(
+    async (
+      factorId: string,
+      patch: { isActive?: boolean; factorValue?: number; version?: string }
+    ) => {
+      await apiRequest<{ factor: EmissionFactorRecord }>(
+        `/api/emission-factors/${encodeURIComponent(factorId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        }
+      );
+      await loadWorkspace(periodId);
+      showToast("Emission factor updated");
+    },
+    [loadWorkspace, periodId, showToast]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+    } catch {
+      // proceed to clear client state anyway
+    }
+    setAuthUser(null);
+    setPermissions([]);
+    setPeriodActivities([]);
+    setComparisonActivities([]);
+    router.replace("/login");
+  }, [router]);
 
   const openAddActivityModal = useCallback(
     (category?: ActivityRecord["category"]) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Adding activity records");
+        return;
+      }
       setEditingActivity(null);
       setPreselectedCategory(category ?? null);
       setIsActivityModalOpen(true);
     },
-    []
+    [blockDemoMutation, isDemoRoute]
   );
 
-  const openEditActivityModal = useCallback((activity: ActivityRecord) => {
-    setPreselectedCategory(null);
-    setEditingActivity(activity);
-    setIsActivityModalOpen(true);
-  }, []);
+  const openEditActivityModal = useCallback(
+    (activity: ActivityRecord) => {
+      if (isDemoRoute) {
+        blockDemoMutation("Editing activity records");
+        return;
+      }
+      setPreselectedCategory(null);
+      setEditingActivity(activity);
+      setIsActivityModalOpen(true);
+    },
+    [blockDemoMutation, isDemoRoute]
+  );
 
   const closeActivityModal = useCallback(() => {
     setIsActivityModalOpen(false);
@@ -437,49 +931,63 @@ export function EcoTrackerProvider({
     setIsGuidedDemoOpen(false);
   }, []);
 
-  const markNotificationRead = useCallback((id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
-  }, []);
-
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
-
-  const updateSettings = useCallback(
-    (patch: Partial<WorkspaceSettings>) => {
-      setSettings((prev) => ({ ...prev, ...patch }));
-      showToast("Settings updated");
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+      if (!isDemoRoute) {
+        await apiRequest("/api/notifications/read", {
+          method: "POST",
+          body: JSON.stringify({ id }),
+        }).catch(() => {});
+      }
     },
-    [showToast]
+    [isDemoRoute]
   );
 
-  const resetDemoWorkspace = useCallback(() => {
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    if (!isDemoRoute) {
+      await apiRequest("/api/notifications/read", {
+        method: "POST",
+        body: JSON.stringify({ all: true }),
+      }).catch(() => {});
     }
-    setOrganizations(DEMO_ORGANIZATIONS);
-    setOrgIdState(DEMO_ORGANIZATIONS[0].id);
-    setPeriodIdState("FY26_27_YTD");
-    setAllActivities(INITIAL_DEMO_ACTIVITIES);
-    setInitiatives(INITIAL_REDUCTION_INITIATIVES);
-    setScenarioParams(DEFAULT_SCENARIO_PARAMETERS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setSettings(DEFAULT_WORKSPACE_SETTINGS);
-    showToast(
-      "Demo workspace restored",
-      "All sample records reset to defaults.",
-      "info"
-    );
-  }, [showToast]);
+  }, [isDemoRoute]);
+
+  const resetDemoWorkspace = useCallback(() => {
+    if (isDemoRoute) {
+      setOrgIdState(DEMO_ORGANIZATIONS[0].id);
+      setPeriodIdState("FY26_27_YTD");
+      setScenarioParams(DEFAULT_SCENARIO_PARAMETERS);
+      setSettings(DEFAULT_WORKSPACE_SETTINGS);
+      showToast("Demo sandbox reset", "Sample views restored.", "info");
+    } else {
+      void refreshWorkspace();
+    }
+  }, [isDemoRoute, refreshWorkspace, showToast]);
+
+  const effectiveOrganizations = useMemo(
+    () => (isDemoRoute ? DEMO_ORGANIZATIONS : organizations),
+    [isDemoRoute, organizations]
+  );
+
+  const effectiveInitiatives = useMemo(
+    () => (isDemoRoute ? INITIAL_REDUCTION_INITIATIVES : initiatives),
+    [initiatives, isDemoRoute]
+  );
+
+  const effectiveNotifications = useMemo(
+    () => (isDemoRoute ? INITIAL_NOTIFICATIONS : notifications),
+    [isDemoRoute, notifications]
+  );
 
   const currentOrganization = useMemo(
     () =>
-      organizations.find((o) => o.id === organizationId) ?? organizations[0],
-    [organizations, organizationId]
+      effectiveOrganizations.find((o) => o.id === organizationId) ??
+      effectiveOrganizations[0],
+    [effectiveOrganizations, organizationId]
   );
 
   const currentPeriod = useMemo(
@@ -487,70 +995,82 @@ export function EcoTrackerProvider({
     [periodId]
   );
 
-  const periodActivities = useMemo(
-    () =>
-      filterActivitiesForPeriod(
-        allActivities,
+  // In /demo route, derive synthetic datasets deterministically; in authenticated routes, use DB-backed state
+  const effectivePeriodActivities = useMemo(() => {
+    if (isDemoRoute) {
+      return filterActivitiesForPeriod(
+        INITIAL_DEMO_ACTIVITIES,
         currentOrganization.id,
         periodId
-      ),
-    [allActivities, currentOrganization.id, periodId]
-  );
+      );
+    }
+    return periodActivities;
+  }, [currentOrganization.id, isDemoRoute, periodActivities, periodId]);
 
-  const comparisonActivities = useMemo(
-    () =>
-      filterComparisonActivities(
-        allActivities,
+  const effectiveComparisonActivities = useMemo(() => {
+    if (isDemoRoute) {
+      return filterComparisonActivities(
+        INITIAL_DEMO_ACTIVITIES,
         currentOrganization.id,
         periodId
-      ),
-    [allActivities, currentOrganization.id, periodId]
-  );
+      );
+    }
+    return comparisonActivities;
+  }, [comparisonActivities, currentOrganization.id, isDemoRoute, periodId]);
 
   const kpi = useMemo(
     () =>
       computeKpiSummary(
-        periodActivities,
-        comparisonActivities,
+        effectivePeriodActivities,
+        effectiveComparisonActivities,
         currentOrganization,
         currentPeriod
       ),
-    [periodActivities, comparisonActivities, currentOrganization, currentPeriod]
+    [
+      effectivePeriodActivities,
+      effectiveComparisonActivities,
+      currentOrganization,
+      currentPeriod,
+    ]
   );
 
   const monthlySeries = useMemo(
     () =>
       computeMonthlySeries(
-        periodActivities,
-        comparisonActivities,
+        effectivePeriodActivities,
+        effectiveComparisonActivities,
         currentPeriod
       ),
-    [periodActivities, comparisonActivities, currentPeriod]
+    [effectivePeriodActivities, effectiveComparisonActivities, currentPeriod]
   );
 
   const categoryBreakdown = useMemo(
-    () => computeCategoryBreakdown(periodActivities),
-    [periodActivities]
+    () => computeCategoryBreakdown(effectivePeriodActivities),
+    [effectivePeriodActivities]
   );
 
   const hotspots = useMemo(
-    () => computeHotspots(periodActivities, comparisonActivities),
-    [periodActivities, comparisonActivities]
+    () =>
+      computeHotspots(
+        effectivePeriodActivities,
+        effectiveComparisonActivities
+      ),
+    [effectivePeriodActivities, effectiveComparisonActivities]
   );
 
   const insights = useMemo(
     () =>
       computeDeterministicInsights(
-        periodActivities,
-        comparisonActivities,
+        effectivePeriodActivities,
+        effectiveComparisonActivities,
         kpi,
         categoryBreakdown,
         currentOrganization,
         settings.alertThresholdPct
       ),
     [
-      periodActivities,
-      comparisonActivities,
+      effectivePeriodActivities,
+      effectiveComparisonActivities,
       kpi,
       categoryBreakdown,
       currentOrganization,
@@ -559,45 +1079,69 @@ export function EcoTrackerProvider({
   );
 
   const dataQuality = useMemo(
-    () => computeDataQualitySummary(periodActivities),
-    [periodActivities]
+    () =>
+      computeDataQualitySummary(
+        effectivePeriodActivities,
+        effectiveComparisonActivities
+      ),
+    [effectivePeriodActivities, effectiveComparisonActivities]
   );
 
   const orgInitiatives = useMemo(
     () =>
-      initiatives.filter((i) => i.organizationId === currentOrganization.id),
-    [initiatives, currentOrganization.id]
+      effectiveInitiatives.filter(
+        (i) => i.organizationId === currentOrganization.id
+      ),
+    [effectiveInitiatives, currentOrganization.id]
   );
 
   const scenarioResult = useMemo(
-    () => computeScenarioSimulation(periodActivities, scenarioParams),
-    [periodActivities, scenarioParams]
+    () =>
+      computeScenarioSimulation(effectivePeriodActivities, scenarioParams),
+    [effectivePeriodActivities, scenarioParams]
   );
 
   const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications]
+    () => effectiveNotifications.filter((n) => !n.read).length,
+    [effectiveNotifications]
   );
 
   const value: EcoTrackerContextValue = {
-    organizations,
+    isDemoMode: isDemoRoute,
+    isLoading: isDemoRoute || isLoginRoute ? false : isLoading,
+    loadError: isDemoRoute || isLoginRoute ? null : loadError,
+    retryLoad,
+    refreshWorkspace,
+    authUser: isDemoRoute ? null : authUser,
+    permissions: isDemoRoute ? [] : permissions,
+    can,
+    logout,
+    organizations: effectiveOrganizations,
     currentOrganization,
     setOrganizationId,
     updateCurrentOrganization,
     periodId,
     currentPeriod,
     setPeriodId,
-    isTransitioning,
-    allActivities,
-    periodActivities,
-    comparisonActivities,
+    isTransitioning: isTransitioning || (!isDemoRoute && !isLoginRoute && isLoading),
+    allActivities: effectivePeriodActivities,
+    periodActivities: effectivePeriodActivities,
+    comparisonActivities: effectiveComparisonActivities,
     kpi,
     monthlySeries,
     categoryBreakdown,
     hotspots,
     insights,
     dataQuality,
-    initiatives,
+    emissionFactors,
+    auditLogs,
+    members,
+    loadMembers,
+    addMember,
+    updateMemberRole,
+    createEmissionFactor,
+    updateEmissionFactor,
+    initiatives: effectiveInitiatives,
     orgInitiatives,
     updateInitiative,
     addInitiative,
@@ -608,6 +1152,7 @@ export function EcoTrackerProvider({
     addActivity,
     updateActivity,
     deleteActivity,
+    verifyActivity,
     isActivityModalOpen,
     editingActivity,
     openAddActivityModal,
@@ -622,7 +1167,7 @@ export function EcoTrackerProvider({
     startGuidedDemo,
     setGuidedDemoStep,
     exitGuidedDemo,
-    notifications,
+    notifications: effectiveNotifications,
     unreadCount,
     markNotificationRead,
     markAllNotificationsRead,

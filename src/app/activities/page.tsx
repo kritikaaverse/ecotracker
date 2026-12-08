@@ -25,10 +25,15 @@ import {
   DemoBanner,
   EmptyState,
   SkeletonBlock,
+  VerificationBadge,
   cn,
 } from "@/components/ui/Primitives";
 import { buildActivitiesCsv, formatNumberIN } from "@/lib/calculations";
-import { ActivityCategory, EmissionScope } from "@/types/ecotracker";
+import type {
+  ActivityCategory,
+  EmissionScope,
+  VerificationStatus,
+} from "@/types/ecotracker";
 
 type SortKey = "date-desc" | "date-asc" | "co2e-desc" | "qty-desc";
 type ActivitiesTab = "ledger" | "quality";
@@ -43,8 +48,11 @@ function ActivitiesList({
     searchParams.get("tab") === "quality" ? "quality" : "ledger";
 
   const {
+    isDemoMode,
+    can,
     periodActivities,
     dataQuality,
+    auditLogs,
     currentOrganization,
     currentPeriod,
     openAddActivityModal,
@@ -53,25 +61,39 @@ function ActivitiesList({
     showToast,
   } = useEcoTracker();
 
+  const canCreate = can("activity:create");
+  const canUpdate = can("activity:update");
+
   const [activeTab, setActiveTab] = useState<ActivitiesTab>(initialTab);
   const [query, setQuery] = useState("");
   const [scopeFilter, setScopeFilter] = useState<EmissionScope | "All">("All");
   const [categoryFilter, setCategoryFilter] = useState<
     ActivityCategory | "All"
   >(initialCat ?? "All");
+  const [verificationFilter, setVerificationFilter] = useState<
+    VerificationStatus | "All"
+  >("All");
   const [sortBy, setSortBy] = useState<SortKey>("date-desc");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = periodActivities.filter((act) => {
       if (scopeFilter !== "All" && act.scope !== scopeFilter) return false;
-      if (categoryFilter !== "All" && act.category !== categoryFilter)
+      if (categoryFilter !== "All" && act.category !== categoryFilter) {
         return false;
+      }
+      if (
+        verificationFilter !== "All" &&
+        act.verificationStatus !== verificationFilter
+      ) {
+        return false;
+      }
       if (
         q &&
         !act.name.toLowerCase().includes(q) &&
         !act.category.toLowerCase().includes(q) &&
-        !(act.notes ?? "").toLowerCase().includes(q)
+        !(act.notes ?? "").toLowerCase().includes(q) &&
+        !act.factorSource.toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -84,14 +106,53 @@ function ActivitiesList({
       if (sortBy === "co2e-desc") return b.co2eKg - a.co2eKg;
       return b.quantity - a.quantity;
     });
-  }, [periodActivities, query, scopeFilter, categoryFilter, sortBy]);
+  }, [
+    periodActivities,
+    query,
+    scopeFilter,
+    categoryFilter,
+    verificationFilter,
+    sortBy,
+  ]);
 
   const filteredTotalTco2e = useMemo(
     () => filtered.reduce((acc, a) => acc + a.co2eKg, 0) / 1000,
     [filtered]
   );
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    if (!isDemoMode) {
+      try {
+        const res = await fetch(
+          `/api/reports?periodId=${encodeURIComponent(currentPeriod.id)}&format=csv`,
+          { credentials: "same-origin" }
+        );
+        if (!res.ok) {
+          throw new Error(`Export failed with status ${res.status}`);
+        }
+        const csvText = await res.text();
+        const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ecotracker-${currentOrganization.slug ?? currentOrganization.id}-${currentPeriod.id}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(
+          "CSV exported (server-verified)",
+          `${periodActivities.length} period rows downloaded.`
+        );
+        return;
+      } catch (err) {
+        showToast(
+          "CSV export failed",
+          err instanceof Error ? err.message : "Unable to export CSV.",
+          "warning"
+        );
+        return;
+      }
+    }
+
     const csv = buildActivitiesCsv(filtered);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -104,7 +165,10 @@ function ActivitiesList({
   };
 
   const hasFilters =
-    query !== "" || scopeFilter !== "All" || categoryFilter !== "All";
+    query !== "" ||
+    scopeFilter !== "All" ||
+    categoryFilter !== "All" ||
+    verificationFilter !== "All";
 
   return (
     <div className="space-y-6">
@@ -145,18 +209,20 @@ function ActivitiesList({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            openAddActivityModal(
-              categoryFilter !== "All" ? categoryFilter : undefined
-            )
-          }
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Activity
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={() =>
+              openAddActivityModal(
+                categoryFilter !== "All" ? categoryFilter : undefined
+              )
+            }
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Activity
+          </button>
+        )}
       </div>
 
       {activeTab === "ledger" ? (
@@ -165,7 +231,7 @@ function ActivitiesList({
           <Card className="p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex flex-1 flex-wrap items-center gap-2.5">
-                <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+                <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-300/60" />
                   <input
                     type="text"
@@ -212,6 +278,23 @@ function ActivitiesList({
                   ))}
                 </select>
 
+                <select
+                  aria-label="Filter by verification status"
+                  value={verificationFilter}
+                  onChange={(e) =>
+                    setVerificationFilter(
+                      e.target.value as VerificationStatus | "All"
+                    )
+                  }
+                  className="h-9 rounded-xl border border-emerald-500/20 bg-[#070f0c] px-3 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="All">All Verification States</option>
+                  <option value="Verified">Verified</option>
+                  <option value="Under review">Under review</option>
+                  <option value="Unverified">Unverified</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+
                 <div className="flex items-center gap-1.5">
                   <ArrowUpDown className="h-3.5 w-3.5 text-emerald-400" />
                   <select
@@ -234,6 +317,7 @@ function ActivitiesList({
                       setQuery("");
                       setScopeFilter("All");
                       setCategoryFilter("All");
+                      setVerificationFilter("All");
                     }}
                     className="inline-flex h-9 items-center gap-1 rounded-xl border border-emerald-500/20 px-3 text-xs text-emerald-200 hover:bg-emerald-500/10"
                   >
@@ -250,7 +334,7 @@ function ActivitiesList({
                 </span>
                 <button
                   type="button"
-                  onClick={handleExportCsv}
+                  onClick={() => void handleExportCsv()}
                   disabled={filtered.length === 0}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-[#0b1712] px-3.5 text-xs font-medium text-emerald-100 transition hover:border-emerald-400/50 hover:text-white disabled:opacity-40"
                 >
@@ -264,7 +348,7 @@ function ActivitiesList({
           <RecentActivitiesTable
             activities={filtered}
             title="Activity Ledger"
-            subtitle={`${currentOrganization.name} · ${currentPeriod.label} — View calculations, edit, or delete`}
+            subtitle={`${currentOrganization.name} · ${currentPeriod.label} — View calculations, verification status, edit, or delete`}
             showActions
           />
         </>
@@ -274,17 +358,17 @@ function ActivitiesList({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <Card className="p-4">
               <p className="text-[11px] text-emerald-100/60">
-                Illustrative vs. Sourced
+                Verification Breakdown
               </p>
               <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-white">
-                {dataQuality.officiallySourcedCount +
-                  dataQuality.customFactorCount}{" "}
+                {dataQuality.verifiedCount}{" "}
                 <span className="text-xs font-normal text-emerald-300">
-                  custom/cited
+                  verified
                 </span>
               </p>
               <p className="mt-1 text-[11px] text-amber-300/85">
-                {dataQuality.illustrativeCount} illustrative demo records
+                {dataQuality.underReviewCount} review &middot;{" "}
+                {dataQuality.unverifiedCount} unverified
               </p>
             </Card>
 
@@ -296,39 +380,43 @@ function ActivitiesList({
                 {dataQuality.missingInfoCount}
               </p>
               <p className="mt-1 text-[11px] text-emerald-100/50">
-                Missing notes or facility
+                Missing notes, source or facility
               </p>
             </Card>
 
             <Card className="p-4">
               <p className="text-[11px] text-emerald-100/60">
-                Unusual Consumption
+                Consumption &amp; Period Anomalies
               </p>
               <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-amber-300">
-                {dataQuality.unusualValueCount}
+                {dataQuality.unusualValueCount + dataQuality.extremeJumpCount}
               </p>
               <p className="mt-1 text-[11px] text-emerald-100/50">
-                &gt;35% above category mean
+                &gt;35% mean or &gt;50% PoP jump
               </p>
             </Card>
 
             <Card className="p-4">
-              <p className="text-[11px] text-emerald-100/60">Invalid Units</p>
+              <p className="text-[11px] text-emerald-100/60">
+                Potential Duplicates
+              </p>
               <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
-                {dataQuality.invalidUnitCount}
+                {dataQuality.duplicateCount}
               </p>
               <p className="mt-1 text-[11px] text-emerald-100/50">
-                Non-standard category units
+                Matching date, category &amp; qty
               </p>
             </Card>
 
             <Card className="p-4">
-              <p className="text-[11px] text-emerald-100/60">Missing Factors</p>
+              <p className="text-[11px] text-emerald-100/60">
+                Unit / Factor Errors
+              </p>
               <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
-                {dataQuality.missingFactorCount}
+                {dataQuality.invalidUnitCount + dataQuality.missingFactorCount}
               </p>
               <p className="mt-1 text-[11px] text-emerald-100/50">
-                Zero or missing CO2e factor
+                Invalid unit or zero factor
               </p>
             </Card>
           </div>
@@ -338,11 +426,12 @@ function ActivitiesList({
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-white">
-                  Automated Data Quality Checks
+                  Automated Data Quality &amp; Anomaly Warnings
                 </h2>
                 <p className="text-xs text-emerald-100/60">
-                  Flags missing metadata, outliers, unit mismatches, and missing
-                  factors. Does not represent regulatory certification.
+                  Flags missing metadata, statistical spikes, period jumps,
+                  duplicates, and unit issues for review. Does not represent
+                  regulatory certification.
                 </p>
               </div>
             </div>
@@ -395,14 +484,16 @@ function ActivitiesList({
                             <Calculator className="h-3 w-3" />
                             Inspect
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditActivityModal(targetAct)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
-                          >
-                            <Edit3 className="h-3 w-3" />
-                            Resolve
-                          </button>
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              onClick={() => openEditActivityModal(targetAct)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
+                            >
+                              <Edit3 className="h-3 w-3" />
+                              Resolve
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -412,17 +503,17 @@ function ActivitiesList({
             )}
           </Card>
 
-          {/* Lightweight Activity Audit Trail */}
+          {/* Activity Provenance & Verification Table */}
           <Card className="overflow-hidden">
             <div className="flex items-center gap-2 border-b border-emerald-500/15 px-5 py-4">
               <History className="h-4 w-4 text-emerald-400" />
               <div>
                 <h2 className="text-base font-semibold text-white">
-                  Lightweight Activity Audit Trail
+                  Activity Provenance &amp; Verification Status
                 </h2>
                 <p className="text-xs text-emerald-100/60">
-                  Tracks creation date, last updated date, action performed, and
-                  demo user responsible
+                  Tracks factor provenance, verification status, responsible
+                  user, and timestamps
                 </p>
               </div>
             </div>
@@ -433,9 +524,9 @@ function ActivitiesList({
                   <tr className="border-b border-emerald-500/15 bg-[#08110d] text-[11px] font-semibold uppercase tracking-wider text-emerald-100/55">
                     <th className="px-5 py-3">Activity</th>
                     <th className="px-4 py-3">Factor Provenance</th>
+                    <th className="px-4 py-3">Verification</th>
                     <th className="px-4 py-3">Action</th>
                     <th className="px-4 py-3">Responsible User</th>
-                    <th className="px-4 py-3 text-right">Created</th>
                     <th className="px-5 py-3 text-right">Last Updated</th>
                   </tr>
                 </thead>
@@ -449,15 +540,15 @@ function ActivitiesList({
                         {act.sourceLabel}
                       </td>
                       <td className="px-4 py-3">
+                        <VerificationBadge status={act.verificationStatus} />
+                      </td>
+                      <td className="px-4 py-3">
                         <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                           {act.audit.lastAction}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-emerald-100/85">
                         {act.audit.responsibleUser}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-100/60">
-                        {act.audit.createdAt}
                       </td>
                       <td className="px-5 py-3 text-right font-mono tabular-nums text-emerald-100/60">
                         {act.audit.updatedAt}
@@ -468,6 +559,66 @@ function ActivitiesList({
               </table>
             </div>
           </Card>
+
+          {/* Immutable Server Audit Log */}
+          {auditLogs.length > 0 && (
+            <Card className="overflow-hidden">
+              <div className="flex items-center justify-between border-b border-emerald-500/15 px-5 py-4">
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    Server-Side Immutable Audit Log
+                  </h2>
+                  <p className="text-xs text-emerald-100/60">
+                    Append-only event history recorded in PostgreSQL (records
+                    cannot be edited or deleted via API)
+                  </p>
+                </div>
+                <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                  Latest {auditLogs.length}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-emerald-500/15 bg-[#08110d] text-[11px] font-semibold uppercase tracking-wider text-emerald-100/55">
+                      <th className="px-5 py-3">Timestamp</th>
+                      <th className="px-4 py-3">Actor</th>
+                      <th className="px-4 py-3">Action</th>
+                      <th className="px-4 py-3">Entity</th>
+                      <th className="px-5 py-3">Entity ID</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-emerald-500/10">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-emerald-500/[0.04]">
+                        <td className="px-5 py-2.5 font-mono text-[11px] tabular-nums text-emerald-100/65">
+                          {log.createdAt.replace("T", " ").slice(0, 19)}
+                        </td>
+                        <td className="px-4 py-2.5 text-emerald-50">
+                          {log.actorName}{" "}
+                          <span className="text-[10px] text-emerald-100/45">
+                            ({log.actorEmail})
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-emerald-100/80">
+                          {log.entityType}
+                        </td>
+                        <td className="px-5 py-2.5 font-mono text-[11px] text-emerald-100/55">
+                          {log.entityId}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
         </div>
       )}
     </div>

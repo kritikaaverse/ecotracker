@@ -44,7 +44,10 @@ export default function PlannerPage() {
     resetScenarioParams,
     scenarioResult,
     showToast,
+    can,
   } = useEcoTracker();
+  const canManageInitiatives = can("initiative:manage");
+  const canManageScenarios = can("scenario:manage");
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [title, setTitle] = useState("");
@@ -84,7 +87,7 @@ export default function PlannerPage() {
     [currentOrganization.baselineAnnualTco2e, orgInitiatives]
   );
 
-  const handleCreateInitiative = (e: React.FormEvent) => {
+  const handleCreateInitiative = async (e: React.FormEvent) => {
     e.preventDefault();
     const abVal = Number(maxAbatement);
 
@@ -93,7 +96,7 @@ export default function PlannerPage() {
       return;
     }
 
-    addInitiative({
+    await addInitiative({
       organizationId: currentOrganization.id,
       title: title.trim(),
       category,
@@ -335,14 +338,20 @@ export default function PlannerPage() {
 
         <Card className="flex flex-col justify-between p-4">
           <span className="text-xs text-emerald-100/65">Add Abatement Lever</span>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-emerald-950 shadow-[0_0_20px_-5px_rgba(16,185,129,0.7)] transition hover:bg-emerald-400"
-          >
-            <Plus className="h-4 w-4" />
-            New Reduction Initiative
-          </button>
+          {canManageInitiatives ? (
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-emerald-950 shadow-[0_0_20px_-5px_rgba(16,185,129,0.7)] transition hover:bg-emerald-400"
+            >
+              <Plus className="h-4 w-4" />
+              New Reduction Initiative
+            </button>
+          ) : (
+            <p className="mt-3 text-[11px] text-emerald-100/55">
+              Read-only view ({canManageScenarios ? "Analyst" : "Viewer"}).
+            </p>
+          )}
         </Card>
       </div>
 
@@ -405,10 +414,11 @@ export default function PlannerPage() {
 
                   <select
                     aria-label={`Status for ${init.title}`}
+                    disabled={!canManageInitiatives}
                     value={init.status}
                     onChange={(e) => {
                       const nextStatus = e.target.value as InitiativeStatus;
-                      updateInitiative(init.id, {
+                      void updateInitiative(init.id, {
                         status: nextStatus,
                         adoptionPct:
                           nextStatus === "Completed" ? 100 : init.adoptionPct,
@@ -451,10 +461,10 @@ export default function PlannerPage() {
                     min={0}
                     max={100}
                     step={5}
-                    disabled={init.status === "Completed"}
+                    disabled={!canManageInitiatives || init.status === "Completed"}
                     value={init.status === "Completed" ? 100 : init.adoptionPct}
                     onChange={(e) =>
-                      updateInitiative(init.id, {
+                      void updateInitiative(init.id, {
                         adoptionPct: Number(e.target.value),
                       })
                     }

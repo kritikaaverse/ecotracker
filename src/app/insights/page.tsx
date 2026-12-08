@@ -21,8 +21,9 @@ import {
 import { DeterministicInsight } from "@/types/ecotracker";
 
 export default function InsightsPage() {
-  const { insights, settings, updateSettings, currentOrganization } =
+  const { insights, settings, updateSettings, currentOrganization, can } =
     useEcoTracker();
+  const canUpdateSettings = can("settings:update");
   const [severityFilter, setSeverityFilter] = useState<
     DeterministicInsight["severity"] | "all"
   >("all");
@@ -67,13 +68,19 @@ export default function InsightsPage() {
                 type="range"
                 min={3}
                 max={25}
+                disabled={!canUpdateSettings}
+                title={
+                  canUpdateSettings
+                    ? "Adjust spike alert threshold"
+                    : "Requires Admin or Owner role to modify workspace thresholds"
+                }
                 value={settings.alertThresholdPct}
                 onChange={(e) =>
-                  updateSettings({
+                  void updateSettings({
                     alertThresholdPct: Number(e.target.value),
                   })
                 }
-                className="w-24 accent-emerald-500"
+                className="w-24 accent-emerald-500 disabled:opacity-50"
               />
               <span className="font-mono text-xs font-semibold tabular-nums text-emerald-300">
                 +{settings.alertThresholdPct}%

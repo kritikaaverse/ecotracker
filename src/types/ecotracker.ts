@@ -13,8 +13,17 @@ export type ActivityUnit = "kWh" | "Litres" | "km" | "kg" | "tonnes" | "SCM";
 
 export type FactorTier =
   | "officially_sourced"
+  | "org_defined"
   | "illustrative"
   | "custom";
+
+export type VerificationStatus =
+  | "Unverified"
+  | "Under review"
+  | "Verified"
+  | "Rejected";
+
+export type MembershipRole = "OWNER" | "ADMIN" | "ANALYST" | "VIEWER";
 
 export type ReportingPeriodId =
   | "FY26_27_YTD"
@@ -34,6 +43,7 @@ export interface ReportingPeriod {
 
 export interface Organization {
   id: string;
+  slug?: string;
   name: string;
   plantLocation: string;
   state: string;
@@ -43,18 +53,36 @@ export interface Organization {
   employees: number;
   gridRegion: string;
   baselineAnnualTco2e: number;
+  isDemo?: boolean;
+  userRole?: MembershipRole;
 }
 
 export interface ActivityAuditEntry {
   createdAt: string;
   updatedAt: string;
-  lastAction: "Created" | "Updated" | "Seeded Demo";
+  lastAction: "Created" | "Updated" | "Verified" | "Rejected" | "Seeded Demo";
   responsibleUser: string;
+}
+
+export interface CalculationContext {
+  inputQuantity: number;
+  inputUnit: ActivityUnit;
+  normalizedQuantity: number;
+  factorValue: number;
+  factorUnit: string;
+  factorId?: string | null;
+  factorCode?: string | null;
+  factorVersion: string;
+  factorTier: FactorTier;
+  factorSource: string;
+  formula: string;
+  computedAt: string;
 }
 
 export interface ActivityRecord {
   id: string;
   organizationId: string;
+  emissionFactorId?: string | null;
   name: string;
   facility: string;
   category: ActivityCategory;
@@ -73,9 +101,75 @@ export interface ActivityRecord {
   emissionFactorValue: number; // kgCO2e per unit
   factorUnit: string; // e.g. "kgCO2e / kWh"
   factorSource: string;
+  factorVersion?: string;
   factorYear: string;
+  factorEffectiveFrom?: string | null;
+  factorEffectiveTo?: string | null;
   geographicApplicability: string;
+  calculationContext?: CalculationContext;
+  verificationStatus: VerificationStatus;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  verificationNotes?: string | null;
   audit: ActivityAuditEntry;
+}
+
+export interface EmissionFactorRecord {
+  id: string;
+  organizationId: string | null;
+  code: string;
+  name: string;
+  category: ActivityCategory;
+  scope: EmissionScope;
+  unit: ActivityUnit;
+  factorValue: number;
+  factorUnit: string;
+  tier: FactorTier;
+  source: string;
+  version: string;
+  yearLabel: string;
+  geographicScope: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  isActive: boolean;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  organizationId: string;
+  actorEmail: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  beforeState: Record<string, unknown> | null;
+  afterState: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface OrganizationMember {
+  id: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: MembershipRole;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface AuthenticatedSessionUser {
+  id: string;
+  email: string;
+  name: string;
+  activeOrganizationId: string;
+  role: MembershipRole;
+  organizations: Array<{
+    id: string;
+    name: string;
+    role: MembershipRole;
+    isDemo: boolean;
+  }>;
 }
 
 export interface MonthlyEmissionPoint {
@@ -108,7 +202,6 @@ export interface ScopeKpiSummary {
   intensityPerCr: number;
   intensityPerTonne: number;
 }
-
 
 export interface CategoryBreakdownItem {
   category: ActivityCategory;
@@ -189,16 +282,22 @@ export interface ScenarioSimulationResult {
   }>;
 }
 
+export type DataQualityIssueType =
+  | "Missing Information"
+  | "Unusual Consumption"
+  | "Extreme Period Jump"
+  | "Duplicate Entry"
+  | "Pattern Anomaly"
+  | "Out-of-Range Quantity"
+  | "Invalid Unit"
+  | "Missing Factor"
+  | "Illustrative Multiplier";
+
 export interface DataQualityIssue {
   id: string;
   activityId: string;
   activityName: string;
-  issueType:
-    | "Missing Information"
-    | "Unusual Consumption"
-    | "Invalid Unit"
-    | "Missing Factor"
-    | "Illustrative Multiplier";
+  issueType: DataQualityIssueType;
   severity: "high" | "medium" | "info";
   detail: string;
   date: string;
@@ -207,10 +306,18 @@ export interface DataQualityIssue {
 export interface DataQualitySummary {
   totalRecords: number;
   officiallySourcedCount: number;
+  orgDefinedCount: number;
   illustrativeCount: number;
   customFactorCount: number;
+  verifiedCount: number;
+  underReviewCount: number;
+  unverifiedCount: number;
+  rejectedCount: number;
   missingInfoCount: number;
   unusualValueCount: number;
+  duplicateCount: number;
+  extremeJumpCount: number;
+  patternAnomalyCount: number;
   invalidUnitCount: number;
   missingFactorCount: number;
   issues: DataQualityIssue[];

@@ -16,8 +16,9 @@ import {
   EmptyState,
   ScopeBadge,
   SkeletonBlock,
+  VerificationBadge,
 } from "@/components/ui/Primitives";
-import { ActivityRecord } from "@/types/ecotracker";
+import type { ActivityRecord } from "@/types/ecotracker";
 
 export function RecentActivitiesTable({
   activities,
@@ -34,11 +35,17 @@ export function RecentActivitiesTable({
 }) {
   const {
     isTransitioning,
+    can,
+    isDemoMode,
     openAddActivityModal,
     openEditActivityModal,
     openCalculationModal,
     deleteActivity,
   } = useEcoTracker();
+
+  const canCreate = can("activity:create");
+  const canUpdate = can("activity:update");
+  const canDelete = can("activity:delete");
 
   const displayed = limit ? activities.slice(0, limit) : activities;
 
@@ -49,7 +56,7 @@ export function RecentActivitiesTable({
           <h2 className="text-base font-semibold text-white">{title}</h2>
           <p className="text-xs text-emerald-100/60">{subtitle}</p>
         </div>
-        {limit && (
+        {limit && !isDemoMode && (
           <Link
             href="/activities"
             className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300 transition hover:text-emerald-200"
@@ -73,14 +80,16 @@ export function RecentActivitiesTable({
             title="No activity records match this view"
             description="Log a new utility meter reading, fuel receipt, or logistics dispatch to see live CO2e totals."
             action={
-              <button
-                type="button"
-                onClick={() => openAddActivityModal()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Activity
-              </button>
+              canCreate ? (
+                <button
+                  type="button"
+                  onClick={() => openAddActivityModal()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Activity
+                </button>
+              ) : undefined
             }
           />
         </div>
@@ -91,7 +100,7 @@ export function RecentActivitiesTable({
               <tr className="border-b border-emerald-500/15 bg-[#08110d] text-[11px] font-semibold uppercase tracking-wider text-emerald-100/55">
                 <th className="px-5 py-3">Activity</th>
                 <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Scope</th>
+                <th className="px-4 py-3">Scope &amp; Status</th>
                 <th className="px-4 py-3 text-right">Quantity</th>
                 <th className="px-4 py-3 text-right">CO2e Emissions</th>
                 <th className="px-4 py-3 text-right">Date</th>
@@ -117,7 +126,10 @@ export function RecentActivitiesTable({
                     {act.category}
                   </td>
                   <td className="px-4 py-3.5">
-                    <ScopeBadge scope={act.scope} />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ScopeBadge scope={act.scope} />
+                      <VerificationBadge status={act.verificationStatus} />
+                    </div>
                   </td>
                   <td className="px-4 py-3.5 text-right font-mono tabular-nums text-emerald-100/85">
                     {act.quantity.toLocaleString("en-IN")} {act.unit}
@@ -143,29 +155,31 @@ export function RecentActivitiesTable({
                         aria-label={`View calculation for ${act.name}`}
                       >
                         <Calculator className="h-3 w-3" />
-                        <span className="hidden sm:inline">View Calculation</span>
+                        <span className="hidden sm:inline">
+                          View Calculation
+                        </span>
                       </button>
-                      {showActions && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEditActivityModal(act)}
-                            className="rounded-lg p-1.5 text-emerald-200/70 transition hover:bg-emerald-500/15 hover:text-emerald-200"
-                            title="Edit activity"
-                            aria-label={`Edit ${act.name}`}
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteActivity(act.id)}
-                            className="rounded-lg p-1.5 text-rose-300/70 transition hover:bg-rose-500/15 hover:text-rose-300"
-                            title="Delete activity"
-                            aria-label={`Delete ${act.name}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
+                      {showActions && canUpdate && (
+                        <button
+                          type="button"
+                          onClick={() => openEditActivityModal(act)}
+                          className="rounded-lg p-1.5 text-emerald-200/70 transition hover:bg-emerald-500/15 hover:text-emerald-200"
+                          title="Edit activity"
+                          aria-label={`Edit ${act.name}`}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {showActions && canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteActivity(act.id)}
+                          className="rounded-lg p-1.5 text-rose-300/70 transition hover:bg-rose-500/15 hover:text-rose-300"
+                          title="Delete activity"
+                          aria-label={`Delete ${act.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       )}
                     </div>
                   </td>

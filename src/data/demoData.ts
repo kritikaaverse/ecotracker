@@ -19,7 +19,7 @@ export const REPORTING_PERIODS: ReportingPeriod[] = [
     id: "FY26_27_YTD",
     label: "FY 2026–27 (Apr – Dec YTD)",
     shortLabel: "FY26–27 YTD",
-    dateRangeLabel: "01 Apr 2026 – 07 Dec 2026",
+    dateRangeLabel: "01 Apr 2026 – 31 Mar 2027 (YTD)",
     monthsCount: 9,
     monthKeys: ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     comparisonLabel: "vs. prior year Apr–Dec",
@@ -28,7 +28,7 @@ export const REPORTING_PERIODS: ReportingPeriod[] = [
     id: "Q3_FY26_27",
     label: "Q3 FY 2026–27 (Oct – Dec)",
     shortLabel: "Q3 FY26–27",
-    dateRangeLabel: "01 Oct 2026 – 07 Dec 2026",
+    dateRangeLabel: "01 Oct 2026 – 31 Dec 2026",
     monthsCount: 3,
     monthKeys: ["Oct", "Nov", "Dec"],
     comparisonLabel: "vs. Q2 FY26–27",
@@ -316,6 +316,10 @@ function buildOrgActivitiesForYear(
       lastAction: "Seeded Demo" as const,
       responsibleUser: "Kritika",
     };
+    const demoVerification = {
+      verificationStatus: "Unverified" as const,
+      factorVersion: "1.0-demo",
+    };
 
     records.push(
       {
@@ -338,6 +342,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Grid Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: `${org.state}, India`,
+        ...demoVerification,
         audit: baseAudit,
       },
       {
@@ -363,6 +368,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Diesel Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: `${org.state}, India`,
+        ...demoVerification,
         audit: baseAudit,
       },
       {
@@ -385,6 +391,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Thermal Fuel Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: `${org.state}, India`,
+        ...demoVerification,
         audit: baseAudit,
       },
       {
@@ -407,6 +414,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Travel Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: "India — Domestic",
+        ...demoVerification,
         audit: baseAudit,
       },
       {
@@ -429,6 +437,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Road Freight Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: "India — Inter-state Corridors",
+        ...demoVerification,
         audit: baseAudit,
       },
       {
@@ -451,6 +460,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Waste Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: `${org.state}, India`,
+        ...demoVerification,
         audit: baseAudit,
       },
       {
@@ -473,6 +483,7 @@ function buildOrgActivitiesForYear(
         factorSource: "EcoTracker Illustrative Materials Demo Reference (Non-Certified)",
         factorYear,
         geographicApplicability: "India — Upstream Vendors",
+        ...demoVerification,
         audit: baseAudit,
       }
     );
